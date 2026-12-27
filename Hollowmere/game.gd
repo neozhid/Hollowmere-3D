@@ -1,0 +1,795 @@
+extends "res://combat.gd"
+
+var test_running=false
+var title_camera
+var visited_zone=-1
+var nearby=""
+var changes=0
+var respawn_in=0.
+var in_menu=false
+var travel_time=0.
+var fades=0.
+var menu_clock=0.
+var scene_from=""
+var pending_scene=-1
+var autosave=0.
+var win_timer=0.
+var stats=[]
+var endgame=false
+var waiting_for_save=false
+var intro=false
+var dark_level=0.
+var last_zone=""
+var local_hint=""
+var survey_clock=0.
+func cover_view():
+	cam.position=Vector3(-1.45,50.3,201.8)
+	cam.look_at(Vector3(3.3,49.67,193.))
+	cam.current=true
+
+
+func _ready():
+	get_tree().auto_accept_quit=false
+	get_window().title="Hollowmere  ·  0.3"
+	if DisplayServer.get_name()!="headless":
+		DisplayServer.window_set_title("Hollowmere  ·  0.3")
+		DisplayServer.set_icon(preload("res://crest.svg").get_image())
+	in_test="test" in args or "photo" in args or "bench" in args or "route" in args or "smoke" in args
+	controls.setup(in_test)
+	if in_test: bag.slot_prefix="qa_session"
+	world=World.new()
+	add_child(world)
+	world.build(0,7296)
+	make_sky()
+	title_camera=Camera3D.new()
+	add_child(title_camera)
+	cam=title_camera
+	cam.fov=65
+	cover_view()
+	settings(true)
+	gui=preload("res://interface.gd").new()
+	add_child(gui)
+	gui.setup(self)
+	soundscape=preload("res://music.gd").new()
+	add_child(soundscape)
+	soundscape.setup(self)
+	open_page("title")
+	if "photo" in args: pictures()
+	elif "route" in args: test_running=true; await preload("res://route.gd").new().check_path(self)
+	elif "smoke" in args: await get_tree().create_timer(.35).timeout; shutdown()
+	elif "test" in args or "bench" in args: trial()
+
+func make_sky():
+	sky=WorldEnvironment.new()
+	add_child(sky)
+	env=Environment.new()
+	sky.environment=env
+	env.background_mode=Environment.BG_COLOR
+	env.background_color=world.haze
+	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color=world.haze.lightened(.31)
+	env.ambient_light_energy=.64
+	env.fog_enabled=true
+	env.fog_light_color=world.haze
+	env.fog_density=.019
+	env.fog_light_energy=.67
+	env.glow_enabled=true
+	env.glow_intensity=.63
+	sun_light=DirectionalLight3D.new()
+	sun_light.rotation_degrees=Vector3(-51,-36,0)
+	sun_light.light_color=world.sun.lightened(.41)
+	sun_light.light_energy=.52
+	add_child(sun_light)
+
+
+func settings(apply_screen=false):
+	env.fog_enabled=opts.fog
+	env.glow_enabled=opts.light
+	env.fog_density=.019 if world.index==0 else .024
+	env.fog_light_color=world.haze
+	env.background_color=world.haze
+	env.ambient_light_color=world.haze.lightened(.24)
+	env.ambient_light_energy=.42
+	sun_light.light_energy=.24
+	sun_light.light_color=world.sun.lightened(.41)
+	for a in world.lights: a[0].visible=opts.light or a[2]
+	for a in world.motes: a.visible=opts.dust
+	for a in world.low_detail: a.visibility_range_end=opts.distance*.69
+	get_viewport().use_occlusion_culling=true
+	get_viewport().scaling_3d_scale=opts.scale
+	get_viewport().msaa_3d=Viewport.MSAA_2X if opts.aa else Viewport.MSAA_DISABLED
+	if apply_screen and not in_test:
+		var mode=DisplayServer.WINDOW_MODE_FULLSCREEN if opts.full else DisplayServer.WINDOW_MODE_WINDOWED
+		if DisplayServer.window_get_mode()!=mode: DisplayServer.window_set_mode(mode)
+	if is_instance_valid(player):
+		player.cam.far=opts.distance
+		player.cam.fov=opts.fov
+		player.lamp.shadow_enabled=opts.shadow
+		player.view.msaa_3d=get_viewport().msaa_3d
+
+func new_game(k,id,key):
+	bag=Bag.new()
+	if in_test: bag.slot_prefix="qa_session"
+	bag.start(k,id,key)
+	enter(0,"home",true)
+	save()
+	intro=true
+	toast(l("Стежка за річкою веде до брами. Мапа відкривається під час мандрівки.","Follow the trail past the river. Your map fills as you explore."),5.)
+
+func load_run(id):
+	if bag.restore(id): enter(bag.camp[0],bag.camp[1],true)
+
+func save():
+	autosave=0.
+	var result=bag.save()
+	if not result:
+		push_warning("Save failed")
+		toast(l("Не вдалося зберегти гру","Save failed"))
+	return result
+
+func key_for(id):
+	return str(world.index)+"/"+id
+
+func remove_world():
+	if is_instance_valid(world):
+		remove_child(world)
+		world.queue_free()
+	if is_instance_valid(player):
+		remove_child(player)
+		player.queue_free()
+	player=null
+	boss=null
+	shots.clear()
+	pool.clear()
+	effects.clear()
+	fields.clear()
+	mobs.clear()
+	target=null
+	focus=null
+	hit_delay=0.
+	target_time=0.
+	cursor=null
+	ambient.clear()
+	nearby=""
+	combat=0.
+	respawn_in=0.
+	win_timer=0.
+
+func enter(b,id,heal=true):
+	remove_world()
+	world=World.new()
+	add_child(world)
+	world.build(b,bag.seed_value)
+	if not world.topology_ok:
+		world.queue_free()
+		world=World.new()
+		add_child(world)
+		world.build(b,7296)
+	if 4 in bag.abilities and b in [1,2,3,5]:
+		world.solid(Vector3(0,-.38,8),Vector3(27,.30,6.7))
+	last_zone=""
+	survey_clock=0.
+	dark_level=0.
+	if b==0: world.depths.sync(bag)
+	if b not in bag.visited: bag.visited.append(b)
+	if key_for(id) not in bag.opened: bag.opened.append(key_for(id))
+	bag.camp=[b,id]
+	if key_for("east") in bag.opened and key_for("west") in bag.opened: unlock()
+	for k in world.table:
+		var rec=world.table[k]
+		if rec.kind=="portal": continue
+		if key_for(k) in bag.opened and rec.kind!="camp": rec.mesh.queue_free()
+	if b not in bag.boss_marks: world.table.next.mesh.visible=false
+	if b==0 and 1 in bag.boss_marks:
+		world.table.crypt.mesh.visible=false
+	player=Player.new()
+	add_child(player)
+	player.setup(self)
+	player.position=world.start_point(id)
+	player.last_bank=player.position
+	if heal:
+		player.refill()
+		player.heal=0.
+	player.cam.current=true
+	cam=player.cam
+	spawn_population()
+	for trap in world.traps: patch(trap[0],trap[1],86400.,trap[2])
+	settings()
+	state="run"
+	safe_time=2.
+	fades=.72
+	hint_time=0
+	if not in_test: Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+	if gui: gui.origin=""; gui.page("")
+	if is_instance_valid(soundscape): soundscape.region(b)
+	toast(DB.biomes[b][opts.lang])
+
+func spawn_population():
+	var list=DB.biomes[world.index][10]
+	var points=[Vector2(-2.8,-1.3),Vector2(4.5,-3.3),Vector2(-6.3,-11.),Vector2(6.6,-12.),Vector2(-1,-16.2),Vector2(3,-26.)]
+	if world.index==0:
+		points=[]
+		for i in world.monster_sites.size():
+			var site=world.monster_sites[i]
+			var k=key_for("hollow"+str(i))
+			if k not in bag.history: spawn(site[1],site[0],k)
+	for i in points.size():
+		var key=key_for("foe"+str(i))
+		if key in bag.history: continue
+		var x=points[i].x*world.flip
+		var z=points[i].y
+		var m=spawn(list[i%list.size()],world.pos(x,z)+U*.13,key)
+		if i==0: m.asleep=true
+		if i==5 and world.index==0: m.asleep=false
+	for i in 7:
+		var m=Model.new()
+		world.add_child(m)
+		m.gem(Vector3.ZERO,Vector3(.066,.061,.128),world.aura,5)
+		for s in [-1,1]:
+			m.tri(Vector3.ZERO,Vector3(.23*s,.17,.03),Vector3(.12*s,.08,-.15),world.sun)
+		m.finish(1.3)
+		ambient.append(m)
+
+func unlock():
+	if is_instance_valid(world.gate) and not world.gate.is_queued_for_deletion():
+		world.gate.queue_free()
+
+func access(id):
+	if not world.table.has(id): return false
+	var rec=world.table[id]
+	if rec.kind in ["camp","portal"]: return rec.mesh.visible
+	if id=="loft" and (1 not in bag.abilities or not player or player.position.y<rec.pos.y-.78): return false
+	if rec.kind in ["bell","gear"]: return key_for("west" if rec.kind=="bell" else "east") not in bag.opened
+	if id=="hoard" and key_for("crack") not in bag.opened: return false
+	return key_for(id) not in bag.opened
+
+func check_near():
+	var best=3.1
+	nearby=""
+	focus=null
+	if is_instance_valid(boss):
+		for v in boss.devices:
+			var d=v.p.distance_to(player.cam.global_position)
+			if d<best and clear(player.cam.global_position,v.p):
+				focus=v
+				best=d
+		if focus!=null: return
+	for id in world.table:
+		if not access(id): continue
+		var rec=world.table[id]
+		var p=rec.pos+U*(1.46 if rec.kind in ["bell","gear"] else .74)
+		if rec.kind=="gear": p+=Vector3.BACK*.61
+		if rec.kind=="bell": p+=Vector3.BACK*.21
+		var d=player.cam.global_position.distance_to(p)
+		var dir=player.cam.global_position.direction_to(p)
+		var dot=player.forward().dot(dir)
+		if dot<-.25 and d>1.66: continue
+		d+=maxf(0.,.44-dot)*.71
+		if d<best and clear(player.cam.global_position,p-dir*(.73 if rec.kind=="bell" else .01)):
+			nearby=id
+			best=d
+
+func channel():
+	var from=player.cam.global_position
+	for k in ["east","west","crack"]:
+		if not access(k): continue
+		var pos=world.table[k].pos+U*1.42
+		if from.distance_to(pos)<18 and from.direction_to(pos).dot(player.forward())>.991 and clear(from,pos):
+			line(from-U*.22,pos,world.aura,.35)
+			use_object(k)
+			return true
+	return false
+
+func action_hint():
+	if focus!=null:
+		return [l("Зірвати квітку","Sever flower"),l("Перерізати нитку","Cut silk"),l("Повернути призму","Turn prism"),l("Зламати вузол","Sever node"),l("Запалити жаровню","Light brazier"),l("Відкрити шлюз","Open sluice"),l("Замкнути печатку","Bind seal")][world.index]
+	if nearby=="": return ""
+	match world.table[nearby].kind:
+		"camp": return l("Відпочити біля вогню","Rest at fire")
+		"wall": return l("Дослідити тріщину","Examine crack")
+		"chest": return l("Відкрити скриню","Open chest")
+		"gear": return l("Повернути колесо","Turn wheel")
+		"bell": return l("Вдарити у дзвін","Ring bell")
+		"seal": return locked_trial(nearby) if locked_trial(nearby)!="" else l("Пробудити печатку","Awaken seal")
+		"portal":
+			var b=destination(nearby)
+			return DB.biomes[b][opts.lang] if b<7 else l("Завершити мандрівку","Complete journey")
+		"item": return DB.items[world.table[nearby].item][opts.lang]
+	return ""
+
+func destination(id):
+	if id=="crypt": return 1
+	if world.index==1: return 0
+	return 2 if world.index==0 else world.index+1
+
+func interact():
+	if focus!=null and is_instance_valid(boss):
+		boss.trigger(focus)
+		focus=null
+		return
+	if nearby=="": return
+	use_object(nearby)
+
+func locked_trial(id):
+	if world.index!=0: return ""
+	if id=="west" and bag.clues.get("song",0)<3: return l("Ліхтар покаже порядок дзвонів","Lantern light reveals the bell order")
+	if id=="east" and bag.clues.get("gears",[])!=[0,0,0]: return l("Спрямуй три стрілки вгору","Point all three needles up")
+	return ""
+
+func trial_action(id,kind):
+	var j=int(id.right(1))
+	if kind=="bell":
+		var song=bag.clues.get("song",0)
+		if song>=3: return
+		if not player.lamp.visible:
+			toast(l("Піднеси ліхтар до дзвона","Bring your lantern to the bell"))
+			return
+		if world.depths.order[song]==j:
+			song+=1
+			sound("seal")
+			toast(l("Пісня святилища","Shrine song")+"  %d / 3"%song if song<3 else l("Мелодія склалася. Пробуди печатку.","Song complete. Awaken the seal."))
+		else:
+			song=0
+			sound("clash")
+			toast(l("Хибна нота. Почни з однієї іскри.","Wrong note. Start with a single spark."))
+		bag.clues["song"]=song
+	else:
+		var gears=bag.clues.get("gears",world.depths.initial_gears(bag.seed_value))
+		if gears==[0,0,0]: return
+		gears[j]=(gears[j]+1)%4
+		if j<2: gears[j+1]=(gears[j+1]+1)%4
+		bag.clues["gears"]=gears
+		if gears==[0,0,0]:
+			sound("seal")
+			toast(l("Механізм запущено. Пробуди печатку.","The mechanism turns. Awaken the seal."))
+		else:
+			sound("stone")
+			toast(l("Колесо крутить і сусіднє праворуч.","Each wheel drives the one to its right."),1.7)
+	world.depths.sync(bag)
+	save()
+
+func use_object(id,solved=false):
+	if not access(id): return
+	var a=world.table[id]
+	var key=key_for(id)
+	match a.kind:
+		"gear","bell":
+			trial_action(id,a.kind)
+			return
+		"camp":
+			bag.camp=[world.index,id]
+			if key not in bag.opened: bag.opened.append(key)
+			player.refill()
+			save()
+			sound("drink")
+			if gui: open_page("camp")
+			return
+		"portal":
+			var b=destination(id)
+			if b==7:
+				endgame=true
+				save()
+				open_page("ending")
+				return
+			if b==0: travel(0,"haven")
+			else: travel(b,"home")
+			return
+		"seal":
+			var need=locked_trial(id)
+			if need!="":
+				toast(need)
+				return
+			bag.give(17)
+			sound("seal")
+			toast(l("Печатку пробуджено  ·  1 / 2","Seal awakened  ·  1 / 2"))
+		"wall":
+			if not solved:
+				open_page("runes")
+				return
+			sound("roar")
+			toast(l("Таємний сховок","Hidden vault"))
+		"chest":
+			var loot=0
+			match id:
+				"ford": loot=[6,8,10,9,12,11,3][world.index]
+				"loft": loot=[12,15,8,11,10,9,3][world.index]
+				"hoard": loot=[14,11,15,12,10,8,9][world.index]
+				_: loot=[10,14,9,8,15,12,11][world.index]
+			if bag.count(loot): loot=3
+			bag.give(loot)
+			var add_flask=bag.count(0)<6
+			if add_flask: bag.give(0,1)
+			sound("seal")
+			toast(item_name(loot)+("   ·   "+item_name(0)+" ×1" if add_flask else ""))
+		"item":
+			var type=a.item
+			if type==0 and bag.count(0)>=6:
+				toast(l("Усі шість фляг повні","All six flasks are full"))
+				return
+			bag.give(type)
+			if type==16:
+				bag.notes.append(world.index)
+				if gui: open_page("journal")
+			toast(item_name(type)+"  +1")
+			sound("pick")
+	if id=="loft": bag.clues["loft"]=true
+	bag.opened.append(key)
+	a.mesh.queue_free()
+	nearby=""
+	if a.kind=="seal" and world.index==0: world.depths.sync(bag)
+	if a.kind=="seal" and seal_count()==2:
+		unlock()
+		toast(l("Брама відчинена","The gate opens"))
+	save()
+
+func item_name(id):
+	if id==13: return DB.weapons[bag.weapon][opts.lang]
+	if id==14 or id==15: return DB.weapons[bag.weapon][9+2*(id-14)+opts.lang]
+	return DB.items[id][opts.lang]
+
+func seal_count():
+	return int(key_for("east") in bag.opened)+int(key_for("west") in bag.opened)
+
+func travel(b,id):
+	state="travel"
+	pending_scene=b
+	return_camp=id
+	travel_time=.42
+	if gui: gui.page("")
+	sound("seal")
+	if not in_test: Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+
+func killed(m):
+	mobs.erase(m)
+	bag.kills+=1
+	if 10 in bag.equipped: player.hp=minf(bag.max_hp(),player.hp+6.)
+	if m.is_boss:
+		var b=world.index
+		m.clear_devices()
+		for a in m.eggs: a.m.queue_free()
+		bag.boss_marks.append(b)
+		bag.abilities.append(b)
+		world.table.next.mesh.visible=true
+		for e in effects.duplicate():
+			if e[2] in ["wall","beam"]:
+				e[0].queue_free()
+				effects.erase(e)
+		for a in fields: a.m.queue_free()
+		fields.clear()
+		for a in shots: recycle(a.mesh,a.type)
+		shots.clear()
+		for a in mobs.duplicate():
+			if a.summoned:
+				mobs.erase(a)
+				a.queue_free()
+		boss=null
+		env.fog_density=.019 if opts.fog else 0.
+		player.refill()
+		win_timer=1.26
+		sound("victory")
+		save()
+	else:
+		if not m.summoned:
+			bag.history.append(m.uid)
+			if m.kind not in bag.seen: bag.seen.append(m.kind)
+			var k="drop"+str(bag.kills)
+			if bag.kills%3==0: world.pickup(k,m.position,5 if bag.kills%2 else 1)
+		else: sound("hit",m.position)
+
+func die():
+	if state!="run": return
+	state="dead"
+	respawn_in=2.3
+	bag.deaths+=1
+	save()
+	sound("roar")
+
+func objective():
+	var b=world.index
+	if is_instance_valid(boss):
+		if boss.immune: return world.uniforms[11+opts.lang]
+		return l("Атакуй боса","Attack the guardian")
+	if b==0 and seal_count()<2:
+		var zone=world.depths.locate(player.position)
+		if zone==Vector2i(-3,6) and access("west"): return l("Запали ліхтар · дзвони за числом іскор","Light the lantern · ring by spark count") if locked_trial("west")!="" else l("Пробуди печатку за дзвонами","Touch the seal behind the bells")
+		if zone==Vector2i(3,6) and access("east"): return locked_trial("east") if locked_trial("east")!="" else l("Пробуди печатку за колесами","Touch the seal behind the wheels")
+		if zone.y>=9: return l("Спустися до розвилки за річкою","Descend to the fork past the river")
+		if not access("west"): return l("Знайди механізм у східній шахті","Find the east mine mechanism")
+		if not access("east"): return l("Знайди дзвони західного святилища","Find the west shrine bells")
+		return l("На заході — дзвони, на сході — шахта","Bells to the west, mine to the east")
+	if seal_count()<2: return l("Пробуди печатки","Awaken seals")+"   %d / 2"%seal_count()
+	if b in bag.boss_marks: return l("Пройди крізь кільце за ареною","Enter the ring beyond the arena")
+	if b==0:
+		if 1 not in bag.abilities:
+			var z=player.position.z
+			if z>=135.: return l("Повернись до брами на розвилці","Return to the gate at the fork")
+			if z>96.: return l("Спустися крізь поселення до урвища","Descend through the village to the rim")
+			if z>62.: return l("Обійди розлом по підвісних мостах","Follow the suspension bridges around the rift")
+			if z> -18.: return l("Знайди храм під корінням","Find the temple beneath the roots")
+			return l("Увійди в кільце павучих катакомб","Enter the catacomb ring")
+		return l("Подвійний стрибок через уступ","Double-jump over the ledge")
+	return l("Пройди за другу браму","Cross the second gate")
+
+func open_page(page):
+	if not gui: return
+	if page=="":
+		state="run"
+		if not in_test: Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+	else:
+		state="menu" if player!=null else "title"
+		if not in_test: Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	if page in ["pause","camp","title",""]: gui.origin=""
+	gui.page(page)
+
+func main_menu():
+	if player!=null: save()
+	remove_world()
+	world=World.new()
+	add_child(world)
+	world.build(0,7296)
+	cam=title_camera
+	cover_view()
+	settings()
+	state="title"
+	if soundscape: soundscape.region(0)
+	open_page("title")
+
+func _input(e):
+	if gui and gui.listening!="":
+		gui.listen(e)
+		return
+	if e is InputEventKey and e.echo: return
+	if e is InputEventKey and e.pressed and (e.keycode==KEY_F11 or (e.alt_pressed and e.keycode==KEY_ENTER)):
+		opts.full=DisplayServer.window_get_mode() not in [DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+		settings(true)
+		if not in_test: controls.persist()
+		get_viewport().set_input_as_handled()
+		return
+	if state=="run":
+		player.face(e)
+		if e.is_action_pressed("use"): interact()
+		elif e.is_action_pressed("pack"): open_page("inventory")
+		elif e.is_action_pressed("map"): open_page("map")
+		elif e.is_action_pressed("journal"): open_page("journal")
+		elif e.is_action_pressed("ui_cancel"):
+			if gui: open_page("pause")
+			else: get_tree().quit()
+	elif gui and state in ["menu","title"]:
+		if e.is_action_pressed("ui_cancel"): gui.back()
+		elif e.is_action_pressed("pack") and gui.current=="inventory": gui.back()
+		elif e.is_action_pressed("map") and gui.current=="map": gui.back()
+		elif e.is_action_pressed("journal") and gui.current=="journal": gui.back()
+
+func _notification(what):
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and state=="run" and not in_test and gui:
+		open_page("pause")
+	if what==NOTIFICATION_WM_CLOSE_REQUEST:
+		if player!=null and not in_test: save()
+		shutdown()
+
+func _process(dt):
+	now+=dt
+	world.animate(dt)
+	if state=="title":
+		menu_clock+=dt
+		cam.position.y=50.3+.046*sin(menu_clock*.57)
+		cam.rotation.y=-.482+.026*sin(menu_clock*.22)
+	if gui: gui.refresh(dt)
+	if soundscape and state!="quit": soundscape.tick(dt)
+	for i in ambient.size():
+		var m=ambient[i]
+		m.position=Vector3(cos(i+now*.57)*6.,1.+sin(now+i)*.47,7.+2.1*sin(i+now*.32))
+		if world.index==0: m.position+=Vector3(0,46.,174.)
+		m.rotation.y=now*.61+i
+		m.scale.y=1.16+.69*sin(now*13+i)
+	if state=="travel":
+		travel_time-=dt
+		if travel_time<=0:
+			enter(pending_scene,return_camp,true)
+			save()
+	if state=="dead" and not test_running:
+		respawn_in-=dt
+		if respawn_in<=0: enter(bag.camp[0],bag.camp[1])
+
+func _physics_process(dt):
+	if state!="run" or test_running: return
+	simulate(dt)
+
+func simulate(dt):
+	if hit_delay>0:
+		hit_delay-=dt
+		return
+	bag.elapsed+=dt
+	autosave+=dt
+	if autosave>65. and not in_test: save()
+	hint_time-=dt
+	target_time-=dt
+	safe_time-=dt
+	fades-=dt
+	if win_timer>0:
+		win_timer-=dt
+		if win_timer<=0 and gui:
+			open_page("victory")
+			return
+	player.tick(dt)
+	if state!="run": return
+	var p=player.position
+	survey(dt)
+	if p.z< -23. and key_for("deep") not in bag.opened: bag.opened.append(key_for("deep"))
+	if p.z< -40 and seal_count()==2 and not boss and world.index not in bag.boss_marks and (world.index!=0 or 1 in bag.abilities):
+		boss=Boss.new()
+		world.add_child(boss)
+		boss.awaken(self)
+		mobs.append(boss)
+		if boss.kind not in bag.seen: bag.seen.append(boss.kind)
+	if p.z< -40 and world.index==0 and 1 not in bag.abilities:
+		player.position=Vector3(0,.3,-33.)
+		toast(l("Спершу знайди матріархиню","Find the matriarch first"))
+	combat=maxf(0.,combat-dt)
+	var step=dt*(.35 if player.slow>0 else 1.)
+	for m in mobs.duplicate():
+		if not is_instance_valid(m) or m.dead: continue
+		m.tick(step)
+		if m.active and player.position.distance_to(m.position)<18.: combat=3.
+	if state!="run": return
+	advance_shots(step,dt)
+	advance_fields(step)
+	check_near()
+
+func survey(dt):
+	var p=player.position
+	survey_clock-=dt
+	if world.index==0:
+		world.set_crest(player.lamp.visible)
+		var d=world.depths
+		var dark=d.dark(p)
+		dark_level=move_toward(dark_level,1. if dark else 0.,dt*1.51)
+		sun_light.light_energy=lerpf(.24,.012,dark_level)
+		env.ambient_light_energy=lerpf(.42,.052,dark_level)
+		env.fog_light_color=world.haze.lerp(Color("0c1722"),dark_level)
+		env.background_color=env.fog_light_color
+		env.fog_density=lerpf(.018,.062,dark_level)
+		if p.z>=-9:
+			var q=d.locate(p)
+			if q not in d.cells: return
+			var key="room%d.%d"%[q.x,q.y]
+			if key!=last_zone:
+				last_zone=key
+				if key not in bag.clues:
+					bag.clues[key]=true
+					var tag=d.cells[q].style
+					var titles={"village":["Забуте поселення  ·  запали багаття","Lost village  ·  light the fire"],"wheel":["Стара шахта  ·  колеса рухаються разом","The old mine  ·  the wheels turn together"],"bells":["Святилище  ·  читай іскри при світлі ліхтаря","Shrine  ·  read the sparks by lantern light"],"fork":["Захід — святилище  ·  Схід — шахта","West — shrine  ·  East — mine"],"temple":["Храм коріння","Temple of roots"],"ford":["Перестрибни розрив або знайди обхід вище","Jump the gap or find the upper detour"],"rim":["Розлом  ·  два шляхи до нижнього ярусу","The rift  ·  two routes down"],"vault":["Камінь із тріщиною приховує сховок","A split rock conceals the vault"]}
+					if tag in titles and (tag!="rim" or q==Vector2i(0,5)): toast(titles[tag][opts.lang],3.)
+			return
+	if survey_clock<=0:
+		survey_clock=.21
+		for n in range(-1,2): bag.clues["walk%d.%d"%[world.index,roundi(p.z/5.)+n]]=true
+
+func shutdown(exit_code=0):
+	if state=="quit": return
+	state="quit"
+	if soundscape:
+		soundscape.silence()
+	if not in_test: Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	if in_test: OS.delay_msec(120)
+	await get_tree().create_timer(.21,true,false,true).timeout
+	get_tree().quit(exit_code)
+
+func trial():
+	test_running=true
+	if "test" in args:
+		await preload("res://qa.gd").new().run(self)
+		return
+	new_game(3,1,7296)
+	for level in [0,1,2]:
+		controls.preset(level)
+		settings()
+		for i in 25: await get_tree().process_frame
+		var times=[]
+		var last=Time.get_ticks_usec()
+		for j in 124:
+			await get_tree().process_frame
+			var current=Time.get_ticks_usec()
+			times.append((current-last)*.001)
+			last=current
+			player.rotation.y=.33*sin(j*.053)
+			player.tick(.016)
+		times.sort()
+		print("PERF ",level," mean fps ",snappedf(1000.*times.size()/times.reduce(func(a,b):return a+b),.1)," p95 ",snappedf(times[117],.1),"ms calls ",Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)," tris ",Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	shutdown()
+
+func pictures():
+	test_running=true
+	await snap("title")
+	await click_ui("new")
+	await click_ui("slot/1")
+	if gui.current=="confirm": await click_ui("replace")
+	await snap("choose")
+	await click_ui("class/1")
+	await click_ui("class/3")
+	gui.seed_value=7296
+	await click_ui("start")
+	if not player:
+		print("FAIL NEW GAME")
+		shutdown(1)
+		return
+	for i in 10:
+		await get_tree().physics_frame
+		simulate(.016)
+	fades=0
+	await snap("hud")
+	hint_time=0
+	bag.elapsed=25.
+	player.position=Vector3(-.36,48.1,199.36)
+	player.cam.rotation.x=.044
+	check_near()
+	await snap("Hollowmere")
+	bag.opened.append_array(["0/east","0/west"])
+	for shot in [["rift",0,28.12,84.68,0,-.47],["village",0,32.7,112,0,-.09],["bells",-54,31,112,0,0],["mine",54,31.,112,0,0],["bridge",31,22.,90,PI*.5,-.12]]:
+		if shot[0]=="bells":
+			bag.opened.erase("0/east")
+			bag.opened.erase("0/west")
+		player.position=Vector3(shot[1],shot[2],shot[3])
+		player.rotation.y=shot[4]
+		player.cam.rotation.x=shot[5]
+		check_near()
+		survey(1.)
+		hint_time=0.
+		await snap(shot[0])
+	player.rotation.y=0.
+	player.position=world.spawn_point
+	survey(1.)
+	player.cam.rotation.x=0.
+	bag.weapon=0
+	player.kind=0
+	player.data=DB.weapons[0]
+	player.outfit()
+	player.position=Vector3(0,48.,200.)
+	player.cam.rotation=Vector3.ZERO
+	player.attack(0.)
+	for j in 11: player.afters(1./60.)
+	check_near()
+	hint_time=0.
+	await snap("hook")
+	for j in 66: player.afters(1./60.)
+	for s in ["inventory","map","options","bindings","journal","camp","travel","runes"]:
+		open_page(s)
+		await snap(s)
+	enter(1,"home")
+	bag.opened.append_array(["1/east","1/west"])
+	player.position=Vector3(0,.45,-44)
+	await get_tree().physics_frame
+	simulate(.016)
+	fades=0
+	await snap("boss")
+	for b in range(2,7):
+		enter(b,"home")
+		fades=0
+		hint_time=0
+		await snap(str(b))
+	shutdown()
+
+func snap(label):
+	for i in 5: await get_tree().process_frame
+	gui.fade=1.
+	gui.queue_redraw()
+	await RenderingServer.frame_post_draw
+	var im=get_viewport().get_texture().get_image()
+	print("SNAP ",label," ",im.save_png("user://"+label+".png"))
+
+func click_ui(key):
+	for i in 3: await get_tree().process_frame
+	for h in gui.hits:
+		if h[1]!=key: continue
+		var q=h[0].get_center()+gui.position
+		for down in [true,false]:
+			var ev=InputEventMouseButton.new()
+			ev.button_index=MOUSE_BUTTON_LEFT
+			ev.pressed=down
+			ev.position=q
+			ev.global_position=q
+			get_viewport().push_input(ev,true)
+			await get_tree().process_frame
+		print("CLICK ",key," ",state," ",gui.current)
+		return
+	print("MISSING UI ",key)

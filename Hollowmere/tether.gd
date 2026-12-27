@@ -1,0 +1,183 @@
+extends Node3D
+## One swept hook head. Paying out, attaching and reeling are mutually exclusive.
+const Model=preload("res://models.gd")
+const U=Vector3.UP
+const X=Vector3.RIGHT
+const Z=Vector3.BACK
+var pl
+var g
+var head
+var mode=0
+var force=0.
+var start
+var dir
+var aim
+var span=14.
+var along=0.
+var retract=false
+var anchor=false
+var pause=0.
+var clock=0.
+var struck=false
+var chain=[]
+var active=false
+
+func setup(hero):
+	pl=hero
+	g=hero.game
+	head=Model.new()
+	add_child(head)
+	var steel=Color("b3e9ed")
+	var gold=Color("da9248")
+	head.rod(Z*.4,-Z*.22,.082,.079,gold)
+	for i in 3:
+		var d=X.rotated(Z,i*TAU/3.)
+		var a=-Z*.18
+		for j in 7:
+			var ang=(j+1.)*.48
+			var b=d*(.212-.201*cos(ang))-Z*(.18+.32*sin(ang))
+			head.rod(a,b,.071-j*.006,.069-j*.006,steel)
+			a=b
+		head.rod(a,a-d*.108+Z*.134,.039,0.,gold,5)
+	head.finish()
+	head.gem(-Z*.29,Vector3(.127,.127,.19),Color("7bffde"))
+	head.finish(1.66)
+	var link=Model.new()
+	add_child(link)
+	for j in 8:
+		var a=j*TAU/8.
+		var b=(j+1)*TAU/8.
+		link.rod(Vector3(.054*cos(a),.0,.104*sin(a)),Vector3(.054*cos(b),.0,.104*sin(b)),.017,.017,Color("c29b6e"),4)
+	link.finish()
+	for i in 40:
+		var obj=link if i==0 else link.duplicate()
+		if i!=0: add_child(obj)
+		chain.append(obj)
+	visible=false
+
+func grip():
+	return pl.cam.global_position+pl.cam.global_basis*Vector3(.27,-.21,-.46)
+
+func cast(which,power,point=null):
+	mode=which
+	force=power
+	start=pl.cam.global_position
+	dir=pl.forward()
+	anchor=point!=null
+	span=14. if which==0 or which==2 else 12.
+	if anchor:
+		aim=point
+		span=minf(span,start.distance_to(point))
+		dir=start.direction_to(point)
+	else:
+		var foe=g.under_cross(span,.992)
+		if foe!=null and start.distance_to(foe.center())<=span: dir=start.direction_to(foe.center())
+		aim=start+dir*span
+	along=0.
+	retract=false
+	pause=0.
+	clock=0.
+	struck=false
+	active=true
+	head.position=start
+	visible=true
+	g.sound("hook")
+	pl.set_grip(false)
+
+func contact(m):
+	struck=true
+	retract=true
+	pause=.092
+	var big=m.is_boss or m.species in ["knight","giant","forge","mush"]
+	m.damage(force,.29 if mode==0 else .92)
+	if m.dead: return
+	if mode==1 and big: latch(m.center())
+	elif mode in [1,2]:
+		if not big: pull(m)
+		if mode==2:
+			m.wind=0.
+			m.cd=maxf(m.cd,.77)
+			g.spark(m.center(),Color("a5ffdb"))
+			for enemy in g.mobs.duplicate():
+				if enemy==m or enemy.dead or enemy.is_boss: continue
+				if enemy.position.distance_to(m.position)<4.95 and g.clear(m.center(),enemy.center()) and g.clear(pl.cam.global_position,enemy.center()):
+					g.line(m.center(),enemy.center(),Color("ab9065"),.14)
+					enemy.damage(force*.55,.83)
+					if not enemy.dead: pull(enemy)
+	g.sound("clash",m.center(),-3.)
+
+func pull(m):
+	m.drag=.42
+	m.stun=maxf(m.stun,.84)
+	m.wind=0.
+	m.push=Vector3.ZERO
+
+func latch(p):
+	if not pl.is_on_floor() and pl.air_hook: return
+	var d=pl.cam.global_position.distance_to(p)
+	if d<2.1 or d>12.15 or not g.clear(pl.cam.global_position,p): return
+	struck=true
+	pl.air_hook=true
+	pl.launch=pl.cam.global_position.direction_to(p)
+	pl.grapple=clampf((d-1.6)/16.,.05,.65)
+	pl.dodge_cd=maxf(pl.dodge_cd,.64)
+	pl.grace=0.
+	pl.velocity.y=0.
+	retract=true
+	pause=pl.grapple
+	g.sound("dash")
+
+func reel():
+	active=false
+	visible=false
+	pl.recovery=maxf(pl.recovery,.21 if struck else .46)
+	pl.set_grip(true)
+
+func tick(dt):
+	if not active: return
+	clock+=dt
+	var a=head.position
+	if pause>0:
+		pause-=dt
+	elif retract:
+		head.position=a.move_toward(grip(),dt*33.)
+		if head.position.distance_to(grip())<.35:
+			reel()
+			return
+	else:
+		along=minf(span,along+dt*30.)
+		var b=start+dir*along
+		var wall=g.ray(a,b)
+		if not wall.is_empty():
+			b=wall.position
+			retract=true
+			g.spark(b,Color("e5bc6a"))
+		head.position=b
+		if not anchor:
+			if g.strike_node(a,dir,a.distance_to(b),.955):
+				struck=true
+				retract=true
+			else:
+				for m in g.mobs.duplicate():
+					if not is_instance_valid(m) or m.dead or start.distance_to(m.center())>span+m.radius: continue
+					var near=Geometry3D.get_closest_point_to_segment(m.center(),a,b)
+					var u=m.center()+U*clampf(near.y-m.center().y,-m.height*.76,m.height*.84)
+					if near.distance_to(u)<m.radius+.18 and g.clear(start,u):
+						contact(m)
+						break
+		if along>=span:
+			if anchor and not retract: latch(aim)
+			retract=true
+	var end=head.position
+	var delta=end-grip()
+	if delta.length()<.03: return
+	var basis1=Basis.looking_at(-delta.normalized(),U if absf(delta.normalized().y)<.99 else X)
+	head.basis=basis1*Basis(U,PI)*Basis(Z,clock*9.)
+	var count=clampi(ceili(delta.length()/.34),1,chain.size())
+	for j in chain.size():
+		var link=chain[j]
+		link.visible=j<count
+		if j<count:
+			link.position=grip().lerp(end,(j+.5)/count)
+			link.basis=basis1*Basis(Z,PI*.5*(j%2)+clock*2.)*Basis.from_scale(Vector3(1.,1.,maxf(.21,delta.length()/count/.158)))
+
