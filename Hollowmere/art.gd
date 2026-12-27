@@ -268,8 +268,8 @@ func show_model(k,tier,x,y,relic=-1):
 		preview.add_child(sample)
 		if relic<0:
 			sample.weapon(k,tier,false)
-			sample.scale=Vector3.ONE*[1.64,1.05,1.03,1.25,1.66,1.39][k]
-			sample.position.y=[-.06,0.,0.,-.31,-.23,-.18][k]
+			sample.scale=Vector3.ONE*1.65
+			sample.position.y=-.23
 		else:
 			var c=Color(DB.items[relic][4])
 			sample.ring(Vector3.ZERO,.53,.032,GOLD,6)

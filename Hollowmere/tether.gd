@@ -56,7 +56,7 @@ func setup(hero):
 	visible=false
 
 func grip():
-	return pl.cam.global_position+pl.cam.global_basis*Vector3(.27,-.21,-.46)
+	return pl.cam.global_position+pl.cam.global_basis*Vector3(-.27,-.19,-.56)
 
 func cast(which,power,point=null):
 	mode=which
@@ -64,7 +64,7 @@ func cast(which,power,point=null):
 	start=pl.cam.global_position
 	dir=pl.forward()
 	anchor=point!=null
-	span=14. if which==0 or which==2 else 12.
+	span=12.
 	if anchor:
 		aim=point
 		span=minf(span,start.distance_to(point))
@@ -89,10 +89,10 @@ func contact(m):
 	retract=true
 	pause=.092
 	var big=m.is_boss or m.species in ["knight","giant","forge","mush"]
-	m.damage(force,.29 if mode==0 else .92)
+	m.damage(force,.0 if big else .46)
 	if m.dead: return
-	if mode==1 and big: latch(m.center())
-	elif mode in [1,2]:
+	pl.link(m)
+	if mode in [1,2]:
 		if not big: pull(m)
 		if mode==2:
 			m.wind=0.
@@ -107,7 +107,7 @@ func contact(m):
 	g.sound("clash",m.center(),-3.)
 
 func pull(m):
-	m.drag=.42
+	m.drag=.47
 	m.stun=maxf(m.stun,.84)
 	m.wind=0.
 	m.push=Vector3.ZERO
@@ -130,7 +130,7 @@ func latch(p):
 func reel():
 	active=false
 	visible=false
-	pl.recovery=maxf(pl.recovery,.21 if struck else .46)
+	if not struck: pl.hook_cd=maxf(pl.hook_cd,.39)
 	pl.set_grip(true)
 
 func tick(dt):

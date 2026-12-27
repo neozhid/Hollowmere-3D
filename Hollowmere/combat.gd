@@ -97,6 +97,9 @@ func device(a,dir,reach,limit):
 	return pick
 
 func strike_node(a,dir,reach,limit):
+	if world.index>0 and world.depths!=null and world.depths.tool(self,a,dir,reach,limit,"hit"):
+		player.hitmark=.18
+		return true
 	if not is_instance_valid(boss): return false
 	var n=device(a,dir,reach,limit)
 	if n!=null:
@@ -125,7 +128,8 @@ func sweep(reach,amount,stagger,back):
 		var sneak=back and m.basis.z.dot(q.normalized())>.49
 		var bonus=1.76 if sneak else 1.
 		if m.is_boss and m.region==1 and m.stun>0: bonus*=1.12
-		m.damage(amount*bonus,stagger)
+		m.damage(amount*bonus*player.blade_hit(m),stagger)
+		sound("clash",m.center(),-5.)
 		player.shake=maxf(player.shake,.066)
 		hit_delay=.045
 
@@ -286,7 +290,7 @@ func advance_fields(dt):
 		if a.type=="ice":
 			for m in mobs:
 				if m.position.distance_to(p)<=a.r: m.chill=1.35
-		elif absf(p.y-player.position.y)<.40 and Vector2(p.x,p.z).distance_to(Vector2(player.position.x,player.position.z))<=a.r and clear(p+U*.32,player.position+U*.5):
+		elif player.grapple<=0 and player.is_on_floor() and absf(p.y-player.position.y)<.36 and Vector2(p.x,p.z).distance_to(Vector2(player.position.x,player.position.z))<=a.r and clear(p+U*.32,player.position+U*.5):
 			match a.type:
 				"web": player.web=.77
 				"warm": player.cold=0.

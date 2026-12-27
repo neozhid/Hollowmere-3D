@@ -53,6 +53,7 @@ func follow(seq):
 	return true
 func grotto():
 	p.shield=1600
+	p.lamp.visible=true
 	var side=g.world.flip
 	if "ford" in g.args:
 		await walk(0,182.61)
@@ -105,11 +106,69 @@ func grotto():
 	if not await follow([[k,5],[2*k,5],[2*k,4],[2*k,3],[k,3],[0,3],[0,2],[k,2],[k,1],[k,0],[0,0],[0,-1]]): return false
 	return true
 
+func itinerary(d,src,dest):
+	var fringe=[src]
+	var prev={src:null}
+	while not fringe.is_empty():
+		var id=fringe.pop_front()
+		if id==dest: break
+		for side in d.cells[id].doors:
+			var q=id+side
+			if not q in prev and q in d.cells:
+				prev[q]=id
+				fringe.append(q)
+	var result=[]
+	var q=dest
+	while q!=null:
+		result.push_front([q.x,q.y])
+		q=prev[q]
+	return result
+
+func expedition():
+	var d=g.world.depths
+	var here=d.HOME
+	p.shield=5000.
+	for label in ["west","east"]:
+		var dest=d.wing[label]
+		if not await follow(itinerary(d,here,dest)): return false
+		var id="switch_"+label
+		var pos=g.world.table[id].pos
+		await walk(pos.x,pos.z+1.66)
+		if d.chapter==3:
+			p.lamp.visible=true
+			p.mp=100.
+			p.recovery=0. # Movement harness advances move() only.
+			p.rotation.y=0.
+			p.light_pulse()
+		else:
+			for j in 4:
+				if not g.access(id): break
+				use(id)
+		var center=d.point(dest)
+		await walk(center.x,center.z)
+		await walk(center.x,center.z-1.8)
+		use(label)
+		if g.access(label): errors.append("trial locked "+label)
+		here=dest
+	if not await follow(itinerary(d,here,Vector2i.ZERO)): return false
+	return await walk(0,-17.)
+
 func check_path(game):
 	g=game
 	g.new_game(2,2,232 if "ford" in g.args else 7296)
 	if "short" in g.args: stamp=2
-	for b in ([0] if stamp==2 else [0,1,0,2,3,4,5,6]):
+	var sequence=[0] if stamp==2 else [0,1,0,2,3,4,5,6]
+	if "chapters" in g.args:
+		sequence=range(1,g.World.EXPANDED+1)
+		stamp=3
+	if "fungus" in g.args:
+		sequence=[3]
+		stamp=3
+	if "later" in g.args:
+		sequence=range(4,g.World.EXPANDED+1)
+		stamp=3
+	for b in sequence:
+		if b>g.World.EXPANDED: continue
 		var w
 		if stamp==2:
 			g.bag.abilities.append(1)
@@ -124,16 +183,9 @@ func check_path(game):
 			if b==0 and not await grotto():
 				errors.append("grotto route")
 				break
-			if b!=0: await walk(0,-7.5)
-			for s in ([-1,1] if b!=0 else []):
-				var z=-7.5+s*1.65
-				var dest=w.table["east" if s>0 else "west"].pos
-				await walk(0,z)
-				await walk(9.3*s,z)
-				await walk(9.3*s,dest.z)
-				use("east" if s>0 else "west")
-				await walk(9.3*s,z)
-				await walk(0,z)
+			if b!=0 and not await expedition():
+				errors.append("expedition "+str(b))
+				continue
 			await walk(0,-22.)
 			await walk(w.flip*3.1,-27.2)
 			if b==0:

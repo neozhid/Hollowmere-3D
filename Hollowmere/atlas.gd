@@ -4,14 +4,15 @@ var deck=0
 var canvas=Rect2(70,194,692,464)
 
 func map_floor():
-	return w.depths.zone(pl.position) if w.index==0 else 0
+	return w.depths.zone(pl.position) if w.depths!=null else 0
 
 func xy(p):
 	return Vector2(p.x,p.z)
 func map_scale():
-	return [4.2,5.65,3.6][deck] if w.index==0 else 4.82
+	return [4.2,5.27,3.58][deck] if w.depths!=null else 4.82
 func chart(p):
-	var z=[153.,81.,-12.][deck] if w.index==0 else -25.
+	var z=[153.,81.,-12.][deck] if w.depths!=null else -25.
+	if w.index>0 and w.depths!=null: z=[153.,81.,-16.][deck]
 	return canvas.get_center()+(xy(p)-Vector2(0,z))*map_scale()
 func mark_id():
 	return "pin%d_%d"%[w.index,deck]
@@ -29,9 +30,9 @@ func pointer(p,f,sz=11.):
 	draw_polyline(outline,Color("ffe0be"),1.34,true)
 
 func foggy(id):
-	return not bag.clues.has("room%d.%d"%[id.x,id.y])
+	return not bag.clues.has("room%d.%d"%[id.x,id.y] if w.index==0 else w.depths.room_key(id))
 func explored(p):
-	if w.index==0 and p.z>=-9.: return not foggy(w.depths.locate(p))
+	if w.depths!=null and p.z>=-9.: return not foggy(w.depths.locate(p))
 	return bag.clues.has("walk%d.%d"%[w.index,roundi(p.z/5.)])
 
 func room_path(id):
@@ -78,10 +79,10 @@ func room_shape(id):
 
 func old_area():
 	var prev=[]
-	for i in range(-69,21 if w.index!=0 else -8):
+	for i in range(-69,21 if w.depths==null else -8):
 		var row=[]
 		for s in [-1,1]:
-			var x=w.span(i,s) if i<=-18 or w.index!=0 else 2.34
+			var x=w.span(i,s) if i<=-18 or w.depths==null else 2.34
 			row.append(chart(Vector3(x,0,i)))
 		if explored(Vector3(0,0,i)) and not prev.is_empty():
 			draw_colored_polygon(PackedVector2Array([prev[0],row[0],row[1],prev[1]]),Color("294643"))
@@ -89,7 +90,7 @@ func old_area():
 		prev=row
 	for q in w.cover:
 		if explored(q): draw_circle(chart(q),4,FAINT)
-	if w.index!=0 and explored(Vector3(0,0,8)):
+	if w.depths==null and explored(Vector3(0,0,8)):
 		for s in [-1,1]:
 			stroke(chart(Vector3(2*s,0,8)),chart(Vector3(10*s,0,8)),Color("32788c"),18)
 		stroke(chart(Vector3(0,0,4)),chart(Vector3(0,0,12)),GOLD,5)
@@ -103,6 +104,8 @@ func symbol(k,p):
 		"camp":
 			diamond(p.x,p.y,8,TEAL,game.key_for(k) in bag.opened)
 			draw_circle(p,2,INK)
+		"switch":
+			if game.access(k): ring(p,5,TEAL,2.)
 		"seal":
 			if game.access(k): diamond(p.x,p.y,7,GOLD)
 			else: diamond(p.x,p.y,5,FAINT,false)
@@ -116,9 +119,10 @@ func symbol(k,p):
 const BRASS_MAP=Color("a76841")
 func map_page():
 	heading(l("Карта печер","Cavern map"),w.uniforms[lang])
-	if w.index==0:
+	if w.depths!=null:
 		for i in 3:
 			var names=[l("Верхні гроти","Upper caverns"),l("Розлом","The rift"),l("Коріння й храм","Roots and temple")]
+			if w.index!=0: names=[l("Верхні зали","Upper halls"),l("Розвилка","Crossroads"),l("Підземелля","Lower vaults")]
 			button("deck/"+str(i),("•  " if map_floor()==i else "")+names[i],70+i*233,140,225,41,i==deck)
 	else: spaced(l("ДОСЛІДЖЕНА ЧАСТИНА","CHARTED PATH"),70,169,13,GOLD)
 	rect(70,194,692,464,Color("0e2026"),Color("3c5556"))
@@ -126,15 +130,15 @@ func map_page():
 		stroke(Vector2(416+i*40,195),Vector2(416+i*40,657),Color("1a3236"),.78)
 	for i in range(-5,6):
 		stroke(Vector2(71,426+i*40),Vector2(761,426+i*40),Color("1a3236"),.78)
-	if w.index==0:
+	if w.depths!=null:
 		for id in w.depths.cells:
 			if w.depths.layer(id)==deck and not foggy(id): room_path(id)
 		for id in w.depths.cells:
 			if w.depths.layer(id)==deck and not foggy(id): room_shape(id)
-	if w.index!=0 or deck==2: old_area()
+	if w.depths==null or deck==2: old_area()
 	for k in w.table:
 		var pos=w.table[k].pos
-		if w.index==0 and w.depths.zone(pos)!=deck: continue
+		if w.depths!=null and w.depths.zone(pos)!=deck: continue
 		if explored(pos): symbol(k,chart(pos))
 	if bag.clues.has(mark_id()):
 		var q=chart(bag.clues[mark_id()])
@@ -158,8 +162,8 @@ func map_page():
 	spaced(l("ВЛАСНА ПОЗНАЧКА","WAYPOINT"),806,511,13,GOLD)
 	prose(l("ЛКМ ставить позначку, ПКМ прибирає. Компас показує напрямок і відстань.","Left-click to mark, right-click to clear. Follow the compass for direction and distance."),806,546,399,17,DIM,ui_font,24)
 	txt(l("Зерно світу   ","Seed   ")+str(bag.seed_value),806,646,15,DIM)
-	if w.index==0:
-		txt(l("Глибина   ","Depth   ")+str(maxi(0,roundi(48.-pl.position.y)))+l(" м"," m"),1208,646,15,TEAL,ui_font,2)
+	if w.depths!=null:
+		txt(l("Глибина   ","Depth   ")+str(maxi(0,roundi(w.spawn_point.y-pl.position.y)))+l(" м"," m"),1208,646,15,TEAL,ui_font,2)
 	
 func bearing():
 	if is_instance_valid(game.boss): return
@@ -167,7 +171,7 @@ func bearing():
 	var pin_key="pin%d_%d"%[w.index,map_floor()]
 	var p=Vector2(640,36)
 	var active_pin=bag.clues.has(pin_key)
-	var show_map=w.index==0 and pl.position.z>=-9.
+	var show_map=w.depths!=null and pl.position.z>=-9.
 	if not active_pin and not show_map: return
 	rect(530,20,220,36,Color(INK,.54))
 	var angle=forward.angle()

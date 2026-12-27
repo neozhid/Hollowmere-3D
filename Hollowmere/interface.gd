@@ -45,7 +45,7 @@ func back():
 	if listening!="": listening=""; return
 	match current:
 		"title": return
-		"slots": page("title")
+		"slots","practice": page("title")
 		"confirm": page("slots")
 		"choose": page("slots")
 		"options","map","inventory","journal":
@@ -54,7 +54,7 @@ func back():
 			else: page("title")
 		"bindings": page("options")
 		"travel": page("camp")
-		"ending": game.main_menu()
+		"ending","complete": game.main_menu()
 		_: game.open_page("")
 
 func _draw():
@@ -68,6 +68,7 @@ func _draw():
 		"title": title()
 		"slots","confirm": slots()
 		"choose": choose()
+		"practice": practice_menu()
 		"pause","camp": pause()
 		"inventory": inventory()
 		"map": map_page()
@@ -76,7 +77,7 @@ func _draw():
 		"options": options()
 		"bindings": keys()
 		"travel": travel()
-		"victory","ending": victory()
+		"victory","ending","complete": victory()
 	model_box.visible=in_preview
 	if current!="" and fade<1.: rect(0,0,1280,720,Color(INK,.42*(1.-fade)))
 	if current!="" and drag>=0 and drag<bag.stacks.size() and drag_pos.distance_to(mouse)>6.:
@@ -171,6 +172,8 @@ func activate(k):
 				game.open_page("")
 				game.use_object("crack",true)
 				game.sound("seal")
+		"practice": page("practice")
+		"realm","arena": game.practice_run(i,op=="arena")
 		"new","load":
 			new_slot=op=="new"
 			page("slots")
@@ -181,7 +184,6 @@ func activate(k):
 				else: page("confirm")
 			elif not data[i-1].is_empty(): game.load_run(i)
 		"replace": begin_choose()
-		"class": chosen=i
 		"seed": seed_value=randi_range(10000,999999)
 		"start": game.new_game(chosen,slot,seed_value)
 		"continue": game.load_run(i)
@@ -239,7 +241,7 @@ func activate(k):
 			if not game.in_test: game.controls.persist()
 
 func begin_choose():
-	chosen=3
+	chosen=0
 	seed_value=randi_range(10000,999999)
 	page("choose")
 
@@ -258,11 +260,11 @@ func title():
 		diamond(x+135*s,109,3.6)
 	txt("Hollowmere",x,223,80,P,display,1,485)
 	spaced(l("ПІДЗЕМНІ КОРОЛІВСТВА","THE SUNKEN REALMS"),x,264,14,GOLD,4.,true)
-	var choices=[["new",l("Нова мандрівка","New journey")],["settings",l("Налаштування","Settings")],["quit",l("Вийти","Quit")]]
+	var choices=[["new",l("Нова мандрівка","New journey")],["practice",l("Тестування","Practice")],["settings",l("Налаштування","Settings")],["quit",l("Вийти","Quit")]]
 	var last=""
 	var resume=0
 	for i in data.size():
-		if not data[i].is_empty() and data[i].time>last:
+		if not data[i].is_empty() and data[i].camp[0]<=game.World.EXPANDED and data[i].time>last:
 			resume=i+1
 			last=data[i].time
 	if resume:
@@ -279,24 +281,37 @@ func title():
 				rule(105,y+23*s,356,Color(GOLD,.67 if over else .28))
 				diamond(x+s*155,y,5.2,GOLD,over)
 		txt(a[1],x,y+8,24 if lit else 22,GOLD if lit else P,display,1)
-	spaced("ALPHA   /   0.3",64,677,12,DIM,2.)
+	spaced("BETA   /   "+ProjectSettings.get_setting("application/config/version"),64,677,12,DIM,2.)
 	button("lang","UA   /   EN",1094,639,128,40)
 	if hit(894,640,174,39,"settings"): txt(l("Звук і графіка","Audio and video"),1061,665,16,P,bold,2)
 	else: txt(l("Звук і графіка","Audio and video"),1061,665,16,DIM,ui_font,2)
+
+func practice_menu():
+	heading(l("Тестування","Practice"),l("Збереження кампанії не змінюються","Campaign saves stay untouched"))
+	for i in range(1,game.World.EXPANDED+1):
+		var y=154+(i-1)*87
+		var info=DB.biomes[i]
+		rule(72,y+72,1134,FAINT)
+		diamond(96,y+32,14,Color(info[8]),false)
+		txt(str(i),96,y+38,14,GOLD,bold,1)
+		txt(info[lang],139,y+28,25,P,display)
+		txt(info[2+lang],140,y+55,16,DIM)
+		button("realm/"+str(i),l("Від входу","Entrance"),733,y+7,213,47)
+		button("arena/"+str(i),l("Перед босом","Boss camp"),962,y+7,235,47,true)
 
 func slots():
 	heading(l("Збереження","Save slots"),l("Нова мандрівка","New journey") if new_slot else l("Продовжити","Resume"))
 	for i in 3:
 		var rec=data[i]
 		var y=176+i*139
-		var ok=new_slot or not rec.is_empty()
+		var ok=new_slot or (not rec.is_empty() and rec.camp[0]<=game.World.EXPANDED)
 		var over=ok and hit(135,y,1010,110,"slot/"+str(i+1))
 		rect(135,y,1010,110,Color("1c3037") if over else DUSK,GOLD if over else FAINT)
 		txt("0"+str(i+1),178,y+69,33,GOLD,display)
 		if rec.is_empty(): txt(l("Вільне місце","Empty slot"),267,y+65,24,DIM,display)
 		else:
-			txt(DB.biomes[rec.camp[0]][lang],267,y+48,27,P,display)
-			txt(DB.weapons[rec.weapon][lang]+"   ·   "+str(int(rec.elapsed/60))+l(" хв"," min")+"   ·   "+str(rec.boss_marks.size())+" / 7",267,y+83,17,DIM)
+			txt(DB.biomes[rec.camp[0]][lang]+("   ·   0.7" if rec.camp[0]>game.World.EXPANDED else ""),267,y+48,27,P,display)
+			txt(DB.weapons[0][lang]+"   ·   "+str(int(rec.elapsed/60))+l(" хв"," min")+"   ·   "+str(rec.boss_marks.size())+" / 7",267,y+83,17,DIM)
 			txt(rec.time.replace("T"," "),1055,y+65,18,DIM,ui_font,2)
 		if ok: diamond(1103,y+54,10,GOLD,over)
 	if current=="confirm":
@@ -305,30 +320,27 @@ func slots():
 		txt(l("Почати заново в цьому слоті?","Start over in this slot?"),640,300,34,P,display,1)
 		txt(l("Попередній прогрес у слоті буде замінено під час старту.","Starting will replace this slot’s progress."),640,348,18,DIM,ui_font,1)
 		button("back",l("Скасувати","Cancel"),397,397,230)
-		button("replace",l("Обрати зброю","Choose weapon"),650,397,230,45,true)
+		button("replace",l("Нова подорож","New journey"),650,397,230,45,true)
 
 func choose():
-	heading(l("Обери зброю","Choose your weapon"),l("Один клас на всю мандрівку","One class for the entire journey"))
-	for j in 2:
-		var x=70+j*274
-		spaced(l("ДАЛЬНЯ","RANGED") if j==0 else l("БЛИЖНЯ","MELEE"),x,179,14,GOLD,3)
-		for a in 3:
-			var k=j*3+a
-			var y=207+113*a
-			var over=hit(x,y,255,96,"class/"+str(k))
-			var sel=k==chosen
-			rect(x,y,255,96,Color("233940") if sel or over else DUSK,GOLD if sel else FAINT)
-			emblem(k,x+38,y+47,22,GOLD if sel else DIM)
-			txt(DB.weapons[k][lang],x+76,y+55,22,P,display,0,166)
-			if sel: diamond(x+241,y+15,4)
-	var d=DB.weapons[chosen]
-	ring(Vector2(908,314),125,Color(GOLD,.23))
-	ring(Vector2(908,314),133,Color(GOLD,.12))
-	show_model(chosen,0,908,307)
-	txt(d[lang],908,485,33,P,display,1)
-	var line1=l("Удар  ","Power  ")+str(d[2])+l("      Дальність  ","      Range  ")+str(d[3])+l(" м"," m")
-	txt(line1,908,522,17,TEAL,bold,1)
-	prose(d[6+lang],671,560,481,17,DIM)
+	heading(l("Спорядження шукача","The seeker's kit"),l("Дві руки • три інструменти","Two hands • three tools"))
+	var steps=[
+		["guard",l("Крюк","Hook"),l("Витягни ціль з групи або зачепися за золоте кільце.","Reel in a target or swing to a golden ring.")],
+		["attack",l("Кинджал","Dagger"),l("Після крюка вдар двічі, доки не згасне золота дуга.","After a pull, land two cuts before the gold arc fades.")],
+		["lamp",l("Зміна руки","Swap tools"),l("Заміни кинджал ліхтарем. Атакуй світлом, щоб оглушити ворога й випалити павутину.","Swap the blade for a lantern. Attack with light to stun foes and burn webs.")],
+		["special",l("Ланцюг","Chain pull"),l("Притягни одразу кількох ворогів і перерви їхню атаку.","Gather nearby targets and interrupt their attacks.")]]
+	for i in steps.size():
+		var row=steps[i]
+		var y=184+i*107
+		diamond(104,y,32,HALF)
+		diamond(104,y,32,GOLD,false)
+		txt(game.controls.label(row[0]),104,y+6,16,GOLD,bold,1,46)
+		txt(row[1],167,y-3,24,P,display)
+		prose(row[2],167,y+25,456,16,DIM)
+	ring(Vector2(920,320),155,Color(GOLD,.23))
+	ring(Vector2(920,320),163,Color(GOLD,.12))
+	show_model(0,0,920,320)
+	txt(DB.weapons[0][lang],920,535,30,P,display,1)
 	button("seed",l("Змінити зерно","Reroll seed")+"   ·   "+str(seed_value),70,616,263,48)
 	button("start",l("Спуститися в печери","Enter the caves"),840,616,366,49,true)
 
@@ -347,13 +359,18 @@ func pause():
 	for j in list1.size(): button(list1[j][0],list1[j][1],88,204+55*j,329,43,j==0)
 	if camp:
 		txt(l("Здоров’я та запаси відновлено","Health and flasks restored"),89,627,17,TEAL)
-		txt(l("Збережено у слоті ","Saved to slot ")+str(bag.slot) if not game.hint_time>0 else game.hint,89,661,16,DIM,ui_font,0,433)
+		txt(l("Тест без збереження","Practice · not saved") if game.practice else l("Збережено у слоті ","Saved to slot ")+str(bag.slot) if not game.hint_time>0 else game.hint,89,661,16,DIM,ui_font,0,433)
 	else: txt(w.uniforms[lang]+"  ·  "+str(int(bag.elapsed/60))+l(" хв"," min"),89,612,17,TEAL)
 
 func victory():
 	rect(0,0,1280,720,Color("08101ad9"))
 	sigil(640,153,47)
-	if current=="ending":
+	if current=="complete":
+		txt(l("Забіг завершено","Run complete"),640,321,51,P,display,1)
+		txt(l("Тестовий забіг не змінює кампанію.","Practice leaves the campaign untouched.") if game.practice else l("Прогрес збережено. Наступний шлях відкриється в 0.7.","Progress saved. The next path opens in 0.7."),640,383,23,TEAL,bold,1)
+		txt("%d  %s    ·    %d  %s    ·    %d  %s"%[bag.kills,l("перемог","kills"),bag.deaths,l("смертей","deaths"),int(bag.elapsed/60),l("хв","min")],640,438,20,P,ui_font,1)
+		button("main",l("Головне меню","Main menu"),474,540,332,53,true)
+	elif current=="ending":
 		spaced(l("СІМ ПЕЧАТОК ЗНЯТО","SEVEN SEALS BROKEN"),640,258,17,GOLD,4,true)
 		txt(l("Світанок над печерами","Dawn above the caverns"),640,345,57,P,display,1)
 		txt(l("Ти повернув світло у підземні королівства.","You brought light back to the sunken realms."),640,398,24,P,slant,1)
@@ -440,7 +457,7 @@ func travel():
 		for j in 3:
 			var id=["home","village","haven"][j]
 			if str(i)+"/"+id in bag.opened:
-				button("go/%d/%s"%[i,id],[l("На вході","Entrance"),l("Поселення","Village"),l("Біля арени","Arena")][j],608+j*199,y,187,49,bag.camp==[i,id])
+				button("go/%d/%s"%[i,id],[l("На вході","Entrance"),l("Поселення","Village") if i==0 else l("Привал","Rest stop"),l("Біля арени","Arena")][j],608+j*199,y,187,49,bag.camp==[i,id])
 
 func journal():
 	heading(l("Журнал","Journal"))
@@ -560,7 +577,7 @@ func hud():
 	gauge(96,61,166,9,pl.stamina/100.,Color("80d092"))
 	if pl.kind in [1,2] or pl.mp<99.9: gauge(96,77,166,9,pl.mp/100.,Color("67bfff"))
 	var y=110
-	var effects1=[["venom","Отрута","Poison"],["web","Павутина","Webbed"],["cold","Холод","Frost"],["fury","Бурштин","Amber"],["burn","Горіння","Burn"],["absorb","Поглинання","Absorption"],["slow","Зсув часу","Time slip"],["counter","Контрудар","Riposte"]]
+	var effects1=[["venom","Отрута","Poison"],["web","Павутина","Webbed"],["cold","Холод","Frost"],["fury","Бурштин","Amber"],["burn","Горіння","Burn"],["absorb","Поглинання","Absorption"],["slow","Зсув часу","Time slip"]]
 	for a in effects1:
 		if pl.get(a[0])>0.:
 			txt(a[lang+1]+"  "+str(ceili(pl.get(a[0]))),39,y,16,GOLD,bold)
@@ -623,11 +640,15 @@ func hud():
 	diamond(1219,655,27,HALF)
 	diamond(1219,655,26,GOLD if pl.special<=0 else FAINT,false)
 	txt(game.controls.label("special") if pl.special<=0 else str(ceili(pl.special)),1219,662,20,GOLD,bold,1,33)
-	if pl.kind==2: txt([l("Стріла","Arrow"),l("Вогонь","Fire"),l("Крига","Frost")][pl.arrow]+"  ·  "+game.controls.label("arrow"),1178,661,16,P,bold,2)
 	if pl.lamp.visible: icon(7,55,654,18.)
+	else: emblem(4,55,654,16,GOLD)
+	if pl.mark_time>0 and pl.marked!=null and is_instance_valid(pl.marked.get_ref()):
+		var f=pl.mark_time/(1.32 if pl.link_stage==1 else .62)
+		draw_arc(mid,27,-PI*.5,-PI*.5+TAU*f,36,GOLD,3.,true)
+		txt("×1.67" if pl.link_stage==1 else "×2.15",640,324,15,GOLD,bold,1)
 	txt(game.controls.label("lamp"),83,660,15,GOLD,bold)
 	var sx=121
-	for it in [["dodge",pl.dodge_cd,true],["guard" if pl.kind==0 else "grapple",pl.hook_cd,pl.kind==0 or 2 in bag.abilities],["slow",pl.spell,3 in bag.abilities],["absorb",pl.absorb_cd,5 in bag.abilities]]:
+	for it in [["dodge",pl.dodge_cd,true],["guard",pl.hook_cd,true],["grapple",pl.travel_cd,2 in bag.abilities or pl.travel_cd>0.],["slow",pl.spell,3 in bag.abilities],["absorb",pl.absorb_cd,5 in bag.abilities]]:
 		if not it[2]: continue
 		var name1=game.controls.label(it[0])
 		txt(name1,sx,661,15,TEAL if it[1]<=0 else DIM,bold,0,41)

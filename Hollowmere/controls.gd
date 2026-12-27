@@ -1,5 +1,5 @@
 extends RefCounted
-var defaults={"forward":KEY_W,"back":KEY_S,"left":KEY_A,"right":KEY_D,"run":KEY_SHIFT,"crouch":KEY_CTRL,"jump":KEY_SPACE,"dodge":KEY_Q,"use":KEY_E,"lamp":KEY_F,"pack":KEY_TAB,"map":KEY_M,"special":KEY_R,"arrow":KEY_V,"grapple":KEY_G,"slow":KEY_T,"absorb":KEY_C,"journal":KEY_J,"slot1":KEY_1,"slot2":KEY_2,"slot3":KEY_3,"slot4":KEY_4,"slot5":KEY_5,"attack":-1,"guard":-2}
+var defaults={"forward":KEY_W,"back":KEY_S,"left":KEY_A,"right":KEY_D,"run":KEY_SHIFT,"crouch":KEY_CTRL,"jump":KEY_SPACE,"dodge":KEY_Q,"use":KEY_E,"lamp":KEY_F,"pack":KEY_TAB,"map":KEY_M,"special":KEY_R,"grapple":KEY_G,"slow":KEY_T,"absorb":KEY_C,"journal":KEY_J,"slot1":KEY_1,"slot2":KEY_2,"slot3":KEY_3,"slot4":KEY_4,"slot5":KEY_5,"attack":-1,"guard":-2}
 var binds={}
 var prefs={"lang":0,"fov":77.,"sense":.0026,"bob":true,"shake":true,"preset":1,"scale":.88,"fog":true,"shadow":true,"light":true,"dust":true,"aa":true,"distance":57.,"music":.57,"sfx":.73,"full":false,"fps":false}
 var presets=[[.68,false,false,false,false,false,39.],[.88,true,true,true,true,true,57.],[1.,true,true,true,true,true,79.],[1.1,true,true,true,true,true,105.]]

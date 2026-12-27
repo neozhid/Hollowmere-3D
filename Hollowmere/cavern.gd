@@ -46,15 +46,17 @@ var seals={}
 var chapter_gate
 func start_point(id):
 	if id=="home": return spawn_point
+	if id=="village" and index!=0 and depths!=null: return depths.point(depths.rest_room)+U*.18
 	if id=="village": return Vector3(0,32.15,108.7)
 	return Vector3(.54*flip,.23,-33.8)
 func height_at(p):
 	return floor_y(p.x,p.z)
 func near_pit(p):
-	return (index==6 and absf(p.z-8.)<3.5 and absf(p.x)>1.9) or (index==0 and depths.in_void(p))
+	return (depths==null and index==6 and absf(p.z-8.)<3.5 and absf(p.x)>1.9) or (index==0 and depths.in_void(p))
 func set_crest(v):
 	for k in light_runes:
 		k.visible=v
+const EXPANDED=3
 const MID=Vector3(0,0,-54)
 const SPAWN=Vector3(0,.13,16)
 
@@ -75,11 +77,14 @@ func build(b:int, key:int):
 		spawn_point=Vector3(0,48.14,201.5)
 		depths=preload("res://descent.gd").new()
 		depths.configure(self)
+	elif index<=EXPANDED:
+		depths=preload("res://expedition.gd").new()
+		depths.configure(self)
 	shell()
-	if index!=0: waters()
+	if depths==null: waters()
 	architecture()
-	if index==0: depths.build()
-	landmarks()
+	if depths!=null: depths.build()
+	if index==0 or depths==null: landmarks()
 	dress()
 	vegetation()
 	dust()
@@ -91,7 +96,7 @@ func build(b:int, key:int):
 # Validate the randomized outline and cover. Gates count as open for this
 # check. route.gd additionally exercises elevations with the controller.
 func validate_layout():
-	if index==0: return depths.validate()
+	if depths!=null: return depths.validate()
 	var raster=AStarGrid2D.new()
 	raster.region=Rect2i(-26,-69,53,89)
 	raster.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -139,7 +144,7 @@ func span(z,s):
 	return offset(z)+s*w
 
 func floor_y(x:float,z:float):
-	if index==0 and z>=-18 and depths!=null: return depths.elevation(x,z)
+	if z>=-18 and depths!=null: return depths.elevation(x,z)
 	var river=clampf(3.5-absf(z-8.),0.,1.) if index!=4 else 0.
 	if index==6: river*=7.
 	var bank=clampf((absf(x)-5.)/8.,0.,1.)*clampf(1.-abs(z+9.)/10.,0.,1.)
@@ -160,13 +165,14 @@ func shell():
 	vertex_tint=bake
 	var prev=[]
 	var sides=[[],[]]
-	for z in range(-70,-17 if index==0 else 21):
+	var crown=[]
+	for z in range(-70,-17 if depths!=null else 21):
 		var row=[]
 		for i in 31:
 			var x=lerpf(span(z,-1),span(z,1),i/30.)
 			if i>0 and i<30: x+=rng.randf_range(-.08,.08)
 			var q=pos(x,z)
-			q.y+=rng.randf_range(-.048,.048)
+			if z!= -18: q.y+=rng.randf_range(-.048,.048)
 			row.append(q)
 			if not prev.is_empty() and i>0:
 				var col=floor_tint.lerp(rock,.27+rng.randf_range(-.055,.08))
@@ -186,12 +192,24 @@ func shell():
 					if s>0: quad(last[i],wall[i],wall[i+1],last[i+1],shade)
 					else: quad(last[i],last[i+1],wall[i+1],wall[i],shade)
 			sides[j]=wall
+		var ridge=Vector3(0,18.7,z)
+		var cap=[sides[0][-1],ridge,sides[1][-1]]
+		if not crown.is_empty():
+			for j in 2: quad(crown[j],crown[j+1],cap[j+1],cap[j],rock)
+		crown=cap
 		prev=row
-	for z in ([-70] if index==0 else [-70,20]):
+	if depths!=null:
+		for j in 2:
+			var start=Vector3(sides[j][0].x,0,-18.)
+			for k in range(1,5): tri(start,sides[j][k],sides[j][k+1],rock)
+			tri(start,sides[j][5],crown[1],rock)
+		# The hall terminates under a solid arch above the tunnel.
+		quad(sides[0][0]+U*4.58,sides[1][0]+U*4.58,sides[1][0]+U*17.,sides[0][0]+U*17.,rock)
+	for z in ([-70] if depths!=null else [-70,20]):
 		var p=Vector3(0,7,z)
 		box(p,Vector3(24,18,1),rock)
 	finish(0,true)
-	for i in range(-69,-19 if index==0 else 20,3):
+	for i in range(-69,-19 if depths!=null else 20,3):
 		for s in [-1,1]:
 			var p=pos(span(i,s),i)
 			var sz=rng.randf_range(1.,2.7)
@@ -369,9 +387,9 @@ func portal(id,p):
 	portals.append(m)
 
 func architecture():
-	if index!=0: camp(Vector3(3.25,0,13.8),"home")
+	if depths==null: camp(Vector3(3.25,0,13.8),"home")
 	camp(Vector3(-1.65*flip,0,-33.7),"haven")
-	if index in [2,4]: arch(Vector3(0,0,2.5),3.45,3.35+index*.55)
+	if depths==null and index in [2,4]: arch(Vector3(0,0,2.5),3.45,3.35+index*.55)
 	arch(Vector3(0,0,-21),2.85,3.35,true)
 	arch(Vector3(0,0,-38),3.02,3.18,true)
 	arch(Vector3(0,0,-65),3.5,4.4)
@@ -389,12 +407,12 @@ func architecture():
 	gate=at(Vector3(0,39.5,135)) if index==0 else at(Vector3(0,0,-21))
 	for i in range(-5,6):
 		gate.box(Vector3(i*.45,2.85,0),Vector3(.427,5.8,.44),rock.lightened(.07 if i%2 else .11))
-	gate.solid(U*4,Vector3(5.2,8,.5))
+	gate.solid(U*4,Vector3(5.2 if index==0 else 14.,8 if index==0 else 14.,.5))
 	gate.finish()
 	gate.ring(U*1.89+Z*.26,.96,.05,GOLD,4)
 	gate.ring(U*1.89+Z*.26,.55,.04,aura,4)
 	gate.finish(1.3)
-	if index!=0: outer_hall()
+	if depths==null: outer_hall()
 	for s in [-1,1]:
 		for z in [-45,-61]: anchor(pos(s*8.,z)+U*4.6)
 		ruin(pos(s*9,-51),2.9)
@@ -406,7 +424,7 @@ func architecture():
 	ring(MID+U*.17,5.46,.065,ORN,32,true)
 	finish()
 	for z in [15.,0.,-10.,-22.,-31.,-45.,-56.,-65.]:
-		if index==0 and z> -18: continue
+		if depths!=null and z> -18: continue
 		add_light(Vector3(0,4.,z),aura if z<0 else sun,14,2.55)
 
 func outer_hall():
@@ -485,7 +503,7 @@ func dress():
 		var s=1 if j%2 else -1
 		var p=pos(span(z,s)-s*rng.randf_range(1.25,3.6),z)
 		if z< -18. and z> -39.: continue
-		if index==0 and z> -39.: continue
+		if depths!=null and z> -39.: continue
 		if z> -18. and z<0. and absf(p.x)<14.: continue
 		var h=rng.randf_range(.67,3.8)
 		if index==0 or index==3:
@@ -593,7 +611,7 @@ func vegetation():
 			var transforms=[]
 			for i in 175:
 				var z=rng.randf_range(-69.+chunk*17.5,-51.5+chunk*17.5)
-				if index==0 and z> -23.: continue
+				if depths!=null and z> -23.: continue
 				var x=lerpf(span(z,-1),span(z,1),rng.randf())
 				if abs(x-offset(z))<2.4 or (absf(z+54.)<11 and abs(x)<10): continue
 				if z>11. and absf(x)<6.: continue
@@ -624,7 +642,7 @@ func dust():
 	for i in 5:
 		var m=at(Vector3.ZERO)
 		for j in 126:
-			var q=Vector3(rng.randf_range(-12.,12.),rng.randf_range(.05,8.),rng.randf_range(-68.,-20. if index==0 else 19.))
+			var q=Vector3(rng.randf_range(-12.,12.),rng.randf_range(.05,8.),rng.randf_range(-68.,-20. if depths!=null else 19.))
 			var sz=rng.randf_range(.008,.038)
 			m.gem(q,Vector3.ONE*sz,GOLD if index==0 else aura,3)
 		m.finish(1.7)

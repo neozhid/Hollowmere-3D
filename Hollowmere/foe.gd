@@ -46,6 +46,14 @@ var resting=false
 var far_model
 var summoned=false
 var phase=0
+var resting_time=0.
+var heading=Vector3.FORWARD
+var reach_now=0.
+var seek_time=0.
+var rush=0.
+var rush_speed=0.
+var posture="patrol"
+
 
 func init(g,id,p,key):
 	game=g
@@ -95,7 +103,14 @@ func spawn(shape,c,p):
 	floor_max_angle=1.04
 	position=p+U*(3.9 if ambush else .05)
 	telegraph=Model.new()
-	telegraph.ring(U*.12,1.08*size1,.042,Color("ff6c43"),16,true)
+	# The windup points in the locked attack direction.
+	for i in range(-6,6):
+		var a=Vector3.BACK.rotated(U,i*.155)
+		var b=Vector3.BACK.rotated(U,(i+1)*.155)
+		telegraph.rod(a,b,.017,.017,Color("ff8a47"),4)
+		telegraph.quad(a*.94,b*.94,b,a,Color("ff5c41"))
+		if i in [-6,0,5]: telegraph.rod(a*.35,a,.009,.011,Color("ffe095"),4)
+	telegraph.position.y=.18
 	telegraph.finish(1.6)
 	add_child(telegraph)
 	telegraph.visible=false
@@ -111,7 +126,10 @@ func damage(amount,interrupt=0.,element=""):
 		push=player.position.direction_to(position)*minf(6.,amount*.14)
 		push.y=0
 		stun=maxf(stun,interrupt)
-		if interrupt>.38: wind=0.
+		if interrupt>.38:
+			wind=0.
+			rush=0.
+			resting_time=.46
 	if element=="frost": chill=2.8
 	if element=="fire": poison=2.5
 	pulse=.14
@@ -137,9 +155,9 @@ func approach(axis,speed,dt):
 		if axis.length()>.1:
 			var next=position+axis.normalized()*1.15
 			var blocked=not game.clear(position+U*.68,next+U*.68)
-			if blocked or game.world.near_pit(next) or (game.world.index!=0 and position.z>4.4 and position.z<11.6 and absf(next.x)>1.4):
+			if blocked or game.world.near_pit(next) or (game.world.depths==null and position.z>4.4 and position.z<11.6 and absf(next.x)>1.4):
 				axis=axis.rotated(U,1.36*sidestep)
-			if game.world.index!=0 and absf(next.z-8)<3.85 and absf(next.x)>1.4:
+			if game.world.depths==null and absf(next.z-8)<3.85 and absf(next.x)>1.4:
 				axis=Vector3(-sign(position.x),0,0)
 	var v=axis.normalized()*speed+push
 	velocity.x=move_toward(velocity.x,v.x,dt*31.)
@@ -175,10 +193,36 @@ func update_status(dt):
 		poison-=dt
 		if int(poison*3)!=int((poison+dt)*3): damage(1.5)
 	telegraph.visible=wind>0.
-	telegraph.scale=Vector3.ONE*(1.+wind*.7)
+	telegraph.scale=Vector3.ONE*maxf(.01,reach_now)
+	telegraph.rotation.y=atan2(heading.x,heading.z)-rotation.y
+	resting_time=maxf(0.,resting_time-dt)
+	seek_time=maxf(0.,seek_time-dt)
 	body.walk(clock,minf(1.,velocity.length()*.43),wind/max_wind)
+	if resting_time>0:
+		body.rotation.x+=.19*resting_time
+		body.position.z=minf(.43,resting_time*.64)
+	else: body.position.z=0.
 	body.rotation.z=sin(clock*39.)*.12 if stun>0 else pulse*1.25
 	body.scale=Vector3.ONE*size1*(1.-pulse*.47)
+
+func prepare(pl,reach,delay):
+	max_wind=delay
+	wind=delay
+	attack_point=pl.position+U*.96
+	heading=position.direction_to(Vector3(pl.position.x,position.y,pl.position.z))
+	rotation.y=atan2(heading.x,heading.z)
+	reach_now=reach
+	game.sound("wind",position,1.)
+	posture="windup"
+
+func impact(pl,element):
+	var axis=pl.position-position
+	var dy=axis.y
+	axis.y=0.
+	game.sound("axe" if is_boss else "sword",center(),1. if is_boss else -4.)
+	if dy>height+.62 or dy< -1.82 or axis.length()>reach_now: return
+	if axis.length()>.55 and axis.normalized().dot(heading)<.59: return
+	if game.clear(center(),pl.cam.global_position): pl.hurt(dmg,self,element)
 
 func tick(dt):
 	if dead: return
@@ -206,12 +250,14 @@ func tick(dt):
 		var detect=(distance<sense and (basis.z.dot(dir)>-.29 or distance<7.6 or active)) or distance<pl.noise
 		if not near_fire and detect and game.clear(center(),pl.cam.global_position):
 			last_pos=pl.position
+			seek_time=2.1
 			if not active:
 				game.spotted(self)
 				for other in game.mobs:
 					if other!=self and not other.is_boss and other.position.distance_to(position)<6.:
 						other.alert=3.
 						other.last_pos=pl.position
+			seek_time=2.1
 			alert=5.
 			asleep=false
 		active=alert>0. and not near_fire
@@ -222,26 +268,62 @@ func tick(dt):
 		var reach=12. if mode==1 else 2.15 if species in ["wolf","knight","giant"] else 1.86
 		var toward=last_pos-position
 		toward.y=0
-		if wind>0:
+		if rush>0:
+			posture="leap"
+			rush=maxf(0.,rush-dt)
+			axis=heading
+			speed=rush_speed
+			if rush<=0. or distance<1.65:
+				rush=0.
+				reach_now=2.
+				impact(pl,"poison" if kind==7 else "")
+				resting_time=.75
+				cd=2.05
+		elif wind>0:
 			wind-=dt
-			rotation.y=atan2(dir.x,dir.z)
 			if wind<=0.:
-				cd=1.96 if mode==1 else 1.28
+				cd=2.24 if mode==1 else 1.62
+				resting_time=.56
 				if mode==1:
 					var el="poison" if kind in [5,12,14] else "fire" if kind in [19,21] else "frost" if kind==16 else "enemy"
-					game.shoot(center(),center().direction_to(attack_point),el,dmg,self)
-				elif distance<reach+.55 and game.clear(center(),pl.cam.global_position):
-					pl.hurt(dmg,self,"web" if kind==6 else "poison" if kind in [7,13] else "frost" if kind in [17,18] else "")
-		elif distance<=reach and cd<=0. and game.clear(center(),pl.cam.global_position):
-			max_wind=.86 if species in ["giant","knight"] else .49 if species=="wolf" else .68
-			wind=max_wind
-			attack_point=pl.position+U*1.03
-			game.sound("wind",position)
-		elif mode==1 and distance<4: axis=-dir
-		elif distance>reach*.81: axis=toward
-		elif cd>.45: axis=dir.rotated(U,sidestep*1.3)*.5; speed*=.53
+					var aim=center().direction_to(attack_point)
+					game.shoot(center(),aim,el,dmg,self)
+					if kind==5: game.shoot(center(),aim.rotated(U,.21*sidestep),el,dmg,self)
+					game.sound("fizz",center())
+				elif kind in [4,7] and reach_now>3.:
+					rush=.33
+					rush_speed=14.
+					velocity=heading*rush_speed
+					resting_time=0.
+					game.sound("dash",center())
+				elif kind==6:
+					var web_pos=attack_point-U*.91
+					game.patch(web_pos,1.55,3.3,"web")
+					if distance<2.05: impact(pl,"web")
+				else: impact(pl,"poison" if kind in [7,13] else "frost" if kind in [17,18] else "")
+		elif resting_time>0:
+			posture="recover"
+		elif cd<=0 and game.clear(center(),pl.cam.global_position) and (distance<=reach or (kind in [4,6,7] and distance<5.4)):
+			var leap=kind in [4,7] and distance>2.5
+			prepare(pl,5.45 if leap or kind==6 else 1.25 if mode==1 else reach+.43,.94 if leap or species in ["giant","knight"] else .58 if species=="wolf" else .74)
+		elif seek_time<1.6 and toward.length()<1.3:
+			posture="search"
+			rotation.y+=dt*sidestep*1.7
+		elif (mode==1 and distance<4.4) or (cd>.51 and distance<2.35):
+			posture="retreat"
+			axis=-dir.rotated(U,.44*sidestep)
+			speed*=.7
+		elif distance>reach*.81:
+			posture="pursue"
+			axis=toward
+		else:
+			axis=dir.rotated(U,sidestep*1.3)
+			speed*=.43
 		if species=="slime" and is_on_floor() and distance>2.2: velocity.y=4.7
 	elif stun<=0 and not asleep and not ambush:
+		posture="patrol"
+		wind=0.
+		rush=0.
 		var wander=start+Vector3(sin(clock*.52)*2.,0,cos(clock*.63)*1.54)-position
 		wander.y=0
 		if wander.length()>.62: axis=wander

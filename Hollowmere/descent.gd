@@ -171,7 +171,9 @@ func build():
 		var b=Vector3(a.span(-18,s),0,-9)
 		gatehouse.quad(u,b,b+U*8,u+U*8,ROCK)
 		gatehouse.gem(b+U*3.,Vector3(1.23,6.,1.63),ROCK,7,.16)
-	gatehouse.box(Vector3(0,5.1,-4.5),Vector3(11.,1.,9.),ROCK)
+		gatehouse.quad(u+U*3.85,U*4.16,U*8,u+U*8,ROCK)
+	gatehouse.box(Vector3(0,5.1,-4.5),Vector3(24.,1.,9.2),ROCK)
+	gatehouse.box(Vector3(0,-.53,-9.),Vector3(23.,1.,.54),ROCK)
 	gatehouse.finish(0,true)
 	rift()
 	quests()
@@ -180,99 +182,103 @@ func build():
 	
 func tint(rock):
 	return rock.lightened(rng.randf_range(.005,.086))
-func wall(m,a,b,h,base,join=false):
-	var va=a
-	var vb=b
-	var n=(b-a).normalized().cross(U)
-	for j in 4:
-		var height=h*[.14,.48,.79,1.][j]
-		var na=a+U*height
-		var nb=b+U*height
-		var middle=(va+vb+nb+na)*.25+n*rand_size(-.45,.56)
-		var row=[va,vb,nb,na]
-		for i in 4: m.tri(row[i],row[(i+1)%4],middle,tint(base))
-		va=na
-		vb=nb
-	# Narrow stone seams hide breaks at changes in ceiling height.
-	if join: m.rod(a-U*.4,a+U*(h+.3),.37,.29,tint(base),6)
+# Walls use the actual floor edge as their first course. Adjacent panels
+# share the same corner, lintel and roof vertices, including on ramps.
+func face_strip(m,a,b,top_a,top_b,col):
+	var prev_a=a
+	var prev_b=b
+	for f in [.26,.68,1.]:
+		var bend=Vector3(.96,1,.96) if f==.68 else Vector3(1.024,1,1.024) if f==.26 else Vector3.ONE
+		var u=a.lerp(top_a,f)*bend
+		var v=b.lerp(top_b,f)*bend
+		m.quad(prev_a,prev_b,v,u,tint(col))
+		prev_a=u
+		prev_b=v
 
 func room(m,id):
 	var c=cells[id]
+	var cave=w.get_ref()
 	var r=c.r
-	var h=11.7 if r>=7.5 else 7.2 if r>=6 else 4.35
+	var h=11.7 if r>=7.5 else 7.2 if r>=6 else 5.2
 	var abyss=c.style=="rim"
-	var src=ROCK if not dark(m.position) else DARK
-	var floor_col=FLOOR.darkened(.28) if dark(m.position) else FLOOR
+	var src=cave.rock.darkened(.28) if dark(m.position) else cave.rock
+	var floor_col=cave.floor_tint.darkened(.28) if dark(m.position) else cave.floor_tint
 	if c.style in ["rails","lift","wheel"]: floor_col=Color("96745b")
-	if abyss: h=13.
 	var inner=3.5
-	var pit=c.style=="ford"
-	if pit: ford(m)
+	var apex=U*(h+2.2)
+	if c.style=="ford": ford(m)
 	else:
-		for x in range(-3,3):
-			for z in range(-3,3):
-				var q=Vector3(x,0,z)*inner/3.
-				m.quad(q,q+Z*inner/3.,q+(X+Z)*inner/3.,q+X*inner/3.,floor_col.darkened(rng.randf()*.099))
+		for i in 4:
+			var v=axis([N,E,S,W][i])
+			var side=v.cross(U)
+			var middle=v*inner
+			for sign1 in [-1,1]:
+				var end=middle+side*inner*sign1
+				var pivot=middle+side*sign1*c.doors.get([N,E,S,W][i],1.58)
+				m.tri(Vector3.ZERO,middle,pivot,floor_col)
+				m.tri(Vector3.ZERO,pivot,end,floor_col.darkened(.029))
 	for dir in [N,E,S,W]:
 		var d=axis(dir)
 		var side=d.cross(U)
 		var open=c.doors.has(dir)
 		var half=c.doors.get(dir,1.58)
-		var end=9. if open else r
 		var rise=edge(id,dir) if open else 0.
 		var ledge=abyss and not open and ((id.y==5 and dir==N) or (id.y==3 and dir==S))
-		if ledge: end=r
-		var l=d*inner
-		var b=d*end+U*rise
-		var back=d*r
-		# Each corridor rises exactly halfway to the next floor.
-		
+		var bridge_end=abyss and cells.get(id+dir,{}).get("style","")=="bridge"
+		var width=clampf(r*rand_size(.89,1.),3.93,8.45)
+		var jamb=d*width+U*rise*((width-inner)/5.5)
+		var mouth=d*9.+U*rise
 		for s in [-1,1]:
-			var x=side*s
-			var v=l+x*inner
-			var q=back+x*r
-			var doorway=b+x*half
-			var wedge=back+x*half+U*rise*((r-inner)/5.5)
-			var inside=l+x*half
-			var corner=back+x*inner
-			if not pit or dir in [N,S]:
-				m.quad(l,inside,doorway,b,floor_col.lightened(.055 if open else .01))
-				m.quad(inside,v,corner,wedge,floor_col.darkened(.053))
-				m.tri(v,q,corner,floor_col.darkened(.093))
-			else:
-				m.quad(l,inside,doorway,b,floor_col)
-				m.quad(inside,v,corner,wedge,floor_col)
-				m.tri(v,q,corner,floor_col.darkened(.12))
-			if not ledge:
-				wall(m,wedge,q,h,src)
-				if open:
-					wall(m,wedge,doorway,h,src,true)
-					m.quad(l+U*h,inside+U*h,doorway+U*h,b+U*h,src)
-					if not (abyss and cells.get(id+dir,{}).get("style","")=="bridge"):
-						m.quad(doorway+U*3.82,b+U*3.82,b+U*(h+1),doorway+U*(h+1),src)
-						m.rod(doorway-U*.8,doorway+U*4.35,.31,.19,tint(src),6)
-				else: wall(m,doorway,b,h,src)
-			if not abyss:
-				m.tri(Vector3(0,h+1.8,0),back+U*h,q+U*h,src)
-				if open:
-					var arch=b+x*(half+.48)
-					m.gem(arch+U*3.25,Vector3(.91,1.07,.98),tint(src),6,.22)
-					m.rod(arch+U*3.98,b+U*4.21,.9,.81,tint(src),6)
-				if r>6. and c.style not in ["wheel","bells","village"]:
-					for j in 3:
-						var v2=back*.94+x*rand_size(half+1.41,r-.41)
-						m.gem(v2+U*rand_size(1.52,3.),Vector3(rand_size(.73,1.35),rand_size(2.9,5.67),rand_size(.71,1.49)),tint(src),7,.22)
+			var v=side*s
+			var root=d*inner
+			var start=root+v*inner
+			var near=root+v*half
+			var q=jamb+v*half
+			var post=mouth+v*half
+			var corner=(d+v)*maxf(3.74,r*.756)
+			var bend=d*maxf(3.92,width*rand_size(.84,.97))+v*lerpf(half,corner.dot(v),.62)
+			var rim=[q,bend,corner]
+			m.quad(root,near,q,jamb,floor_col)
+			m.tri(start,near,q,floor_col.darkened(.034))
+			for i in 2:
+				var a=rim[i]
+				var b=rim[i+1]
+				m.tri(start,a,b,floor_col.darkened(.045+.03*i))
+				var ta=a+U*(h-a.y)
+				var tb=b+U*(h-b.y)
+				if not ledge: face_strip(m,a,b,ta,tb,src)
+				if not abyss: m.tri(ta,tb,apex,tint(src))
+				else: m.quad(a,b,b-U*34.,a-U*34.,src)
+			var ceiling=q+U*(h-q.y)
+			var crown=jamb+U*(h-jamb.y)
+			if open:
+				m.quad(jamb,q,post,mouth,floor_col.lightened(.023))
+				if not bridge_end:
+					# Uniform opening at the boundary, even for dissimilar room heights.
+					var lip=post+U*3.85
+					var top=mouth+U*4.16
+					var low=q.lerp(ceiling,.26)*Vector3(1.024,1,1.024)
+					var high=q.lerp(ceiling,.68)*Vector3(.96,1,.96)
+					m.tri(post,q,low,src)
+					m.tri(post,low,lip,src)
+					m.tri(lip,low,high,src)
+					m.tri(lip,high,ceiling,src)
+					m.quad(ceiling,lip,top,crown,src)
+					var arch=post+v*.28
+					m.rod(arch-U*.33,arch+U*3.45,.344,.38,tint(src),7)
+					m.rod(arch+U*3.48,top,.54,.31,tint(src),7)
+				if abyss: m.quad(q,post,post-U*34.,q-U*34.,src)
+			elif not ledge:
+				face_strip(m,jamb,q,crown,ceiling,src)
+			if not abyss: m.tri(ceiling,crown,apex,tint(src))
+			elif not open: m.quad(jamb,q,q-U*34.,jamb-U*34.,src)
 			if s==1 and not ledge:
-				var high=rng.randf_range(.94,2.84)
-				var pos=q*.834
-				m.gem(pos+U*(high*.47),Vector3(r*.19,high,r*.19),tint(src),7,.22)
-				if not abyss: m.rod(q*.76+U*h,q*.85+U*(h-rng.randf_range(1.3,3.75)),.79,.04,tint(src))
-		if open and not abyss and c.style not in ["bells","wheel"]:
-			for s in [-1,1]:
-				var mark=l+side*s*(half+.54)
-				m.rod(mark-U*.65,mark+U*rand_size(.76,2.47),.38,.024,tint(src),6)
-		if abyss and not open:
-			m.quad(-side*r+d*r,side*r+d*r,side*r+d*r-U*34.,-side*r+d*r-U*34.,src)
+				var high=rand_size(1.4,3.46)
+				m.gem(corner*.954+U*(high*.37),Vector3(.86,high,.85),tint(src),7,.22)
+				if not abyss:
+					m.rod(corner*.88+U*(h+.89),corner*.81+U*(h-rand_size(1.1,3.21)),.91,.04,tint(src))
+			if not ledge and r>5.6 and c.style not in ["wheel","bells","village"]:
+				m.gem(bend*.968+U*.88,Vector3(.92,rand_size(1.66,3.82),.72),tint(src),6,.23)
 	m.finish(0,true)
 
 func water(m,rx,rz,y,color):
@@ -284,8 +290,73 @@ func water(m,rx,rz,y,color):
 	m.quad(-X*rx-Z*rz+U*y,-X*rx+Z*rz+U*y,X*rx+Z*rz+U*y,X*rx-Z*rz+U*y,Color.WHITE)
 	m.finish(0,false,1,mat)
 
+func stream_finish(m):
+	var mat=ShaderMaterial.new()
+	mat.shader=Water
+	mat.set_shader_parameter("deep",Color("154953"))
+	mat.set_shader_parameter("rim",Color("51d6bd"))
+	mat.set_shader_parameter("speed",1.35)
+	m.finish(0,false,1.,mat)
+
+func stream_x(z):
+	if z>198.: return (z-198.)*3.41
+	return .58*sin((z-180.)*.38)
+
+func river():
+	# Sample the same rise as the walkable bed and spill over the broken crossing.
+	var brook=part(Vector3.ZERO)
+	var bank=part(Vector3.ZERO)
+	var prev=[]
+	for i in 225:
+		var z=200.-i*.25
+		var x=stream_x(z)
+		var width=.83+.17*cos(z*.68)+.45*smoothstep(194.,199.,z)
+		var y=elevation(x,z)+.086
+		if absf(z-180.)<2.99: y=45.74
+		var side=Vector3(1,0,-3.41).normalized() if z>198. else X
+		var p=Vector3(x,y,z)
+		var pair=[p-side*width,p+side*width]
+		if i>0 and absf(z-180.)>2.54:
+			brook.quad(prev[0],prev[1],pair[1],pair[0],Color.WHITE)
+		if i%3==0 and absf(z-180.)>3.2:
+			var q=pair[i%2]
+			bank.gem(q-U*.06,Vector3(.18,rand_size(.13,.29),.29),tint(ROCK),6,.26)
+			bank.gem(q.lerp(p,.2),Vector3(.059,.026,.164),MINT,5)
+		prev=pair
+	stream_finish(brook)
+	bank.finish()
+	fall(bank,Vector3(path_side*18.+3.66,42.,180.),6.)
+	# Lower tributary between the sink, flooded tunnel and cache.
+	var channel=part(Vector3.ZERO)
+	prev=[]
+	for i in 145:
+		var z=198.-i*.25
+		var x=path_side*18.+.54*sin(z*.36)
+		var width=1.1+.22*sin(z*.78)+2.31*exp(-pow((z-180.)/2.3,2))
+		var p=Vector3(x,elevation(x,z)+.122,z)
+		var pair=[p-X*width,p+X*width]
+		if i>0: channel.quad(prev[0],prev[1],pair[1],pair[0],Color.WHITE)
+		prev=pair
+	stream_finish(channel)
+
+func wading(p):
+	if p.z<144. or p.z>200.: return false
+	if absf(p.x-path_side*18.)<1.23 and p.z>=162.: return true
+	if absf(p.z-180.)<2.8: return p.y<45.8
+	return absf(p.x-stream_x(p.z))<.95
+
 func ford(m):
-	water(m,3.5,2.78,-.29,Color("57b097"))
+	var basin=part(m.position)
+	var edge1=[]
+	for j in 19:
+		var x=-3.5+7.*j/18.
+		var pair=[X*x+Z*(-2.57+.19*sin(j*1.8))-U*.26,X*x+Z*(2.6+.14*cos(j*1.33))-U*.26]
+		if j>0: basin.quad(edge1[0],edge1[1],pair[1],pair[0],Color.WHITE)
+		edge1=pair
+	stream_finish(basin)
+	for k in [-1,1]:
+		for j in 9:
+			m.gem(Vector3(k*rand_size(2.42,3.27),-.48,j*.61-2.4),Vector3(.47,.38,.52),tint(ROCK),6,.18)
 	m.box(-U*1.19,Vector3(7,.54,7),DARK)
 	for s in [-1,1]:
 		m.box(Z*3.16*s-U*.54,Vector3(7,1.08,.68),ROCK)
@@ -309,6 +380,7 @@ func bridge(m,id):
 	var f=d+U*(dh/9.)
 	var width=1.29
 	var start=-f*9.
+	m.bricks(-U*.236,side*width,U*.064,f*9.,BARK.darkened(.31))
 	for j in 39:
 		var p=start+f*((j+.5)*18./39.)
 		m.bricks(p-U*.102,side*rng.randf_range(width,1.42),U*.093,f*.212,BARK.lightened(rng.randf_range(.00,.17)))
@@ -336,7 +408,22 @@ func bridge(m,id):
 	
 func rift():
 	var m=part(Vector3(0,0,72))
-	water(m,68,68,-14.,Color("3cd9cc"))
+	water(m,48,30,-14.,Color("3cd9cc"))
+	# Keep the multi-storey view, but close off the back of the dungeon.
+	for s in [-1,1]:
+		m.box(X*s*45.7+U*15.,Vector3(2.,70.,55.),ROCK)
+		var h=30. if s==1 else 8.5
+		var lip=Z*s*26.97
+		var half=cells[Vector2i(0,5 if s==1 else 3)].doors[S if s==1 else N]
+		for k in [-1,1]:
+			m.box(lip+X*k*(23.+half*.5)+U*15,Vector3(46.-half,70.,.24),ROCK)
+			for j in 7:
+				var p=lip+X*k*(half+3.1+j*6.2)
+				m.rod(p-U*16,p+U*48.,rand_size(1.,2.8),rand_size(1.3,3.),tint(ROCK),8)
+		m.box(lip+U*(h-17.6),Vector3(half*2.,35.,.24),ROCK)
+		m.box(lip+U*(h+26.7),Vector3(half*2.,45.8,.24),ROCK)
+	m.box(U*45.,Vector3(94,2,58),ROCK)
+	m.finish(0,true)
 	for i in 44:
 		var angle=TAU*i/44.
 		var pos=Vector3(cos(angle)*52,0,sin(angle)*37)
@@ -468,7 +555,8 @@ func embellish(id,m):
 	if style in ["spring","falls","fork","garden","shrine"]:
 		tree(m,X*(r*.61)+Z*(-r*.55),8. if r>7. else 5.2)
 	if style=="spring":
-		fall(m,Vector3(7.56,0,.45),10.)
+		fall(m,Vector3(6.78,0,.45),10.)
+		river()
 		a.add_light(m.position+Vector3(2,5,-3),Color("ffe8a4"),15.,5.4)
 	if style in ["spring","garden","falls","temple","village","fork"]:
 		var ray=ShaderMaterial.new()
@@ -480,10 +568,7 @@ func embellish(id,m):
 		b.finish(1.,false,.2,ray)
 		a.add_light(m.position+Vector3(0,6,-1),Color("ffdd92"),15.,4.2)
 	if style in ["wet","pool","falls","ford"]:
-		fall(m,X*(r-.7)-Z*1.4,7.43)
-		if style!="ford":
-			var b=part(m.position+X*(r*.62))
-			water(b,r*.4,3.4,.055,MINT)
+		if style=="ford": fall(m,Vector3(-3.12,-.26,.54),7.6)
 		a.add_light(m.position+Vector3(3,2,-1),MINT,11.,2.68)
 	if style in ["rails","mine","lift","wheel"]:
 		var along=X if E in c.doors else Z

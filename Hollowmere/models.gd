@@ -53,108 +53,74 @@ func hand(m,d=1):
 	m.rod(Vector3(.061*d,.047,.044),Vector3(-.019*d,.061,.039),.031,.023,Color("a06648"),6)
 	m.finish()
 
-func weapon(k,tier=0,held=true):
-	var c=Color(DB.weapons[k][8]) if tier==0 else [GOLD,Color("47eeff"),Color("ffb637")][tier]
-	var grip=at(Vector3.ZERO)
-	match k:
-		0:
-			rod(-U*.17,U*.31,.038,.05,HIDE)
-			rod(U*.18,U*.38,.068,.083,BRASS)
-			for s in [-1,1]:
-				var q=U*.34
-				for i in 6:
-					var a=i*.61
-					var p=U*(.47+.16*sin(a))+X*(.105-.127*cos(a))*s
-					rod(q,p,.043-i*.004,.039-i*.006,STEEL,6)
-					q=p
-				rod(q,q-X*.081*s-U*.046,.025,0.,STEEL)
-			for i in 7: ring(-U*(.17+.061*i),.043,.009,BRASS,7,i%2==1)
-			finish()
-			gem(U*.381,Vector3(.067,.119,.068),c)
-			finish(1.5)
-		1:
-			rod(-U*.73,U*.53,.031,.046,Color("603b31"))
-			for i in 6: rod(U*(.11+i*.063),U*(.135+i*.063),.049,.046,BRASS)
-			for i in 3:
-				var h=Vector3(cos(i*TAU/3),0,sin(i*TAU/3))
-				rod(U*.44,U*.58+h*.146,.043,.031,BRASS)
-				rod(U*.58+h*.146,U*.777+h*.107,.031,.005,GOLD)
-			finish()
-			gem(U*.668,Vector3(.088,.166,.088),c,5)
-			ring(U*.672,.167,.008,c,12,true)
-			finish(1.42)
-		2:
-			for s in [-1,1]:
-				var p=Vector3.ZERO
-				for j in 8:
-					var a=(j+1.)/8.
-					var q=U*a*.68*s+Z*(.202*a*a+.045*sin(a*6.))
-					rod(p,q,.036-a*.017,.034-a*.016,BRASS if j in [1,6,7] else HIDE,7)
-					p=q
-			rod(-U*.121,U*.121,.042,.042,DARK)
-			finish()
-			pull=at(Vector3.ZERO)
-			for s in [-1,1]: pull.rod(U*s*.68+Z*.19,Z*.32,.004,.004,GOLD,4)
-			pull.finish()
-			tip=at(Vector3.ZERO)
-			tip.rod(Z*.32,-Z*.51,.01,.009,BRASS)
-			tip.rod(-Z*.47,-Z*.622,.043,.0,c,4)
-			tip.finish()
-		3,4:
-			blade(self,.71 if k==3 else .411,c)
-			if k==4 and held:
-				left=at(Vector3(-.83,.035,-.015))
-				left.rotation.z=.48
-				blade(left,.411,c)
-				hand(left,-1)
-		5:
-			rod(-U*.36,U*.58,.034,.055,HIDE)
-			rod(U*.33,U*.59,.065,.075,BRASS)
-			var a=U*.47
-			for s in [-1,1]:
-				var l=X*s*(1. if s<0 else .55)
-				var v=a+l*.23
-				for f in [-1,1]:
-					var q=a+Z*f*.059
-					quad(q-U*.077,q+U*.085,v+U*.153,v-U*.154,DARK)
-					quad(v+U*.153,v-U*.154,v+l*.085-U*.19,v+l*.085+U*.19,STEEL)
-				rod(v+l*.085-U*.19,v+l*.085+U*.19,.012,.012,c,4)
-			finish()
-			gem(a+Z*.057,Vector3(.044,.071,.025),c,5)
-			finish(1.3)
-	if held:
-		scale=Vector3.ONE*(.87 if k==2 else .79)
-		hand(grip,-1 if k==2 else 1)
-		rest=Vector3(-.238,-.226,-.55) if k==2 else Vector3(.327,-.315,-.56)
-		position=rest
-		rotation_degrees=Vector3(-16 if k!=2 else 0, -16 if k!=2 else 0,-18 if k==2 else -12)
-	if tier>0:
-		ring(U*.107,.062,.012,c,8,true)
-		finish(1.45)
+func weapon(_k,tier=0,held=true):
+	var c=[Color("74f8e6"),Color("7addff"),Color("ffb637")][tier]
+	left=at(Vector3(-.42,-.33,-.65) if held else Vector3(-.205,0,0))
+	var right=at(Vector3(.405,-.326,-.63) if held else Vector3(.205,0,0))
+	right.name="Right"
+	left.name="Left"
+	var hook=left.at(Vector3.ZERO)
+	hook.name="Head"
+	left.rod(-U*.14,U*.206,.039,.041,HIDE)
+	left.rod(U*.109,U*.189,.059,.056,BRASS)
+	left.ring(U*.16,.057,.009,DARK,10,true)
+	hook.rod(U*.19,U*.295,.042,.052,STEEL)
+	for s in [-1,1]:
+		var q=U*.266
+		for i in 8:
+			var a=(i+1)*.41
+			var p=U*(.258+.128*sin(a))+X*(.083-.083*cos(a))*s
+			hook.rod(q,p,.033-i*.002,.031-i*.002,STEEL,6)
+			q=p
+		hook.rod(q,q-X*.064*s-U*.058,.021,0.,GOLD,5)
+	hook.finish()
+	hook.gem(U*.244,Vector3(.054,.085,.047),c,6)
+	hook.finish(1.55)
+	left.finish()
+	var knife=right.at(Vector3.ZERO)
+	knife.name="Knife"
+	blade(knife,.408,c)
+	if not held: return
+	hand(left,-1)
+	hand(right)
+	var lantern=right.at(Vector3.ZERO)
+	lantern.name="Lantern"
+	lantern.rod(-U*.13,U*.149,.035,.035,HIDE)
+	lantern.rod(U*.121,U*.18,.065,.13,BRASS,8)
+	lantern.rod(U*.18,U*.21,.13,.107,DARK,8)
+	lantern.rod(U*.416,U*.474,.138,.05,BRASS,8)
+	lantern.ring(U*.41,.125,.017,DARK,8,true)
+	lantern.ring(U*.515,.044,.01,GOLD,8)
+	for j in 4:
+		var v=X.rotated(U,j*PI*.5+.785)*.116
+		lantern.rod(v+U*.18,v+U*.425,.014,.01,BRASS,5)
+	lantern.finish()
+	lantern.gem(U*.31,Vector3(.102,.155,.102),Color("ffcf72"),8)
+	lantern.finish(1.95)
+	lantern.rod(U*.20,U*.414,.106,.118,Color("ffa749"),8)
+	lantern.finish(1.3,false,.35)
+	lantern.visible=false
+	left.scale=Vector3.ONE*.81
+	right.scale=Vector3.ONE*.81
 
-func swing(k,t,charge,guard,bob,strike,side):
-	var hit=sin(strike*PI)
-	position=rest+Vector3(.016*sin(t*1.7)+bob*.56,bob+.009*sin(t*2.),0)
-	rotation_degrees=Vector3(-14, -18,-11)
-	if k==2:
-		rotation_degrees=Vector3(0,0,-14+12.*charge)
-		position.x+=charge*.12
-		position.z-=.048*charge
-		pull.scale.z=1.+charge*1.2
-		pull.position.z=-.19*charge*1.2
-		tip.position.z=.156*charge
-		tip.visible=strike<=0.
-	elif k<2:
-		rotation.x+=-hit*1.4+charge*.21
-		position+=Vector3(-.16*hit,.09*hit,-.09*hit)
+func swing(t,bob,strike,side,casting,lit,swap):
+	var hit=sin(clampf(strike,0.,1.)*PI)
+	var right=get_node("Right")
+	right.get_node("Lantern").visible=lit
+	right.get_node("Knife").visible=not lit
+	left.position=Vector3(-.414,-.329-bob+.008*sin(t*2.),-.636)
+	left.rotation_degrees=Vector3(-20,13,10)
+	if casting:
+		left.position+=Vector3(.14,.085,-.17)
+		left.rotation.x-=.95
+	right.position=Vector3(.405,.008*sin(t*2.2)+bob-.324-.14*swap,-.63)
+	right.rotation_degrees=Vector3(-7,-16,-4) if lit else Vector3(-28,-21,13)
+	if lit:
+		right.position+=Vector3(-.16,.08,-.07)*hit
 	else:
-		var a=hit if k!=4 or side else 0.
-		rotation.x-=1.64*a-.33*charge
-		rotation.z+=.83*a+.82*guard-.49*charge
-		position+=Vector3(-.48*a-.26*guard,.094*a+.13*guard,-.211*a+.047*charge)
-		if left:
-			left.rotation.x=-hit*1.32 if not side else 0.
-			left.position.z=-.29*hit if not side else 0.
+		right.rotation.x-=1.42*hit
+		right.rotation.z+=hit*(.96 if side else -.47)
+		right.position+=Vector3(-.46 if side else -.27,.115,-.215)*hit
 
 func critter(kind,c:Color):
 	var skin=c.darkened(.42)

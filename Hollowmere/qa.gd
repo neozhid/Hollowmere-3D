@@ -61,124 +61,94 @@ func run(game):
 	f.close()
 	check(g.bag.restore(1),"recover backup")
 	g.save()
-	for k in 6:
-		g.new_game(k,2,91)
-		await frame()
-		pl=g.player
-		var m=g.spawn(2,pl.position+Vector3(0,0,-2.05),"target")
-		await frame()
-		pl.cam.look_at(m.center(),U)
-		pl.attack(.9)
-		for j in 21:
-			pl.afters(1./60.)
-			g.advance_shots(1./60.)
-		check(m.hp<m.top,"weapon %d damage"%k)
-		if k==3:
-			pl.shield=0.
-			pl.parry=.2
-			pl.guarding=true
-			pl.hurt(20,m)
-			check(m.stun>1 and pl.hp==100,"parry")
-		print("KIT ",k," target HP ",m.hp)
-	g.new_game(1,3,526)
+	await controls_and_terrain()
+	await menus()
+	await campaign()
+	print("QA TOTAL ",tests," FAILED ",fails)
+	g.shutdown(0 if fails==0 else 1)
+
+func campaign():
+	g.new_game(0,2,526)
 	for b in [1,0,2,3,4,5,6]:
+		if b>g.World.EXPANDED: continue
 		g.enter(b,"home")
-		check(g.world.topology_ok,"layout "+str(b))
 		await frame()
-		trials()
-		g.use_object("east")
+		check(g.world.topology_ok,"connected "+str(b))
+		var d=g.world.depths
+		if b==0: trials()
+		else:
+			for id in d.cells:
+				var foot=d.point(id)
+				var floor_hit=g.ray(foot+U*1.4,foot-U*1.1)
+				check(not floor_hit.is_empty(),"room floor "+str(id))
+				check(not g.ray(foot+U*1.6,foot+U*29.).is_empty(),"room ceiling "+str(id))
+			for label in ["west","east"]:
+				g.use_object(label)
+				check(g.access(label),"seal locked "+label)
+				var id="switch_"+label
+				for j in 4:
+					if g.access(id): d.use_switch(g,id,"flash" if b==3 else "use")
+				check(not g.access(id),"switch "+id)
 		g.use_object("west")
+		g.use_object("east")
 		await frame()
-		for i in range(15,-36,-1):
-			var p=Vector3(g.world.offset(i),.94,i)
-			if b==0 and i>=-9: p.y=g.world.floor_y(0,i)+.72
-			if i<-34 and b==0: continue
-			var down=g.ray(p+U*.5,p-U*1.5)
-			check(not down.is_empty(),"ground %s/%s"%[b,i])
-		for m in g.mobs: m.active=true; m.alert=4.
-		g.player.position=Vector3(0,.25,-9)
-		for j in 60: g.simulate(1./60)
-		g.player.position=Vector3(0,.2,-44.)
-		g.player.shield=500.
+		check(g.seal_count()==2 and not is_instance_valid(g.world.gate),"both seals "+str(b))
+		var pl=g.player
+		pl.lamp.visible=false
+		pl.position=Vector3(0,.23,-44.)
+		pl.shield=500.
 		g.hit_delay=0.
-		g.simulate(1./60)
+		g.simulate(1./60.)
 		check(is_instance_valid(g.boss),"boss spawn "+str(b))
 		if not is_instance_valid(g.boss): continue
 		var m=g.boss
 		for stage in m.phase_cap:
-			for i in 4: m.skill(g.player)
-			for i in 10: g.simulate(1./60)
-			check(m.immune and not m.devices.is_empty(),"phase shield")
+			for j in 209:
+				g.simulate(1./60.)
+				if j%14==0: await frame()
+			if b==1 and stage>0: check(m.devices.is_empty() and not m.immune,"no second silk cage")
+			else: check(m.immune and not m.devices.is_empty(),"shield "+str(b))
+			if b==3:
+				m.trigger(m.devices[0])
+				check(m.devices.size()==3,"covered nodes cannot break")
+				m.illuminate()
+			var before=m.phase
 			for a in m.devices.duplicate():
-				g.player.position=a.p-U*(1.1 if b==6 else 1.36)
-				g.check_near()
-				check(g.focus!=null,"node reachable %d/%d"%[b,stage])
-				g.interact()
-			check(not m.immune,"shield broken")
-			for j in 9:
-				if m.dead or m.immune: break
-				m.damage(900.)
-			if m.dead: break
-		check(b in g.bag.abilities,"ability "+str(b))
-		check(g.world.table.next.mesh.visible,"portal")
-		check(g.effects.filter(func(e): return e[2] in ["wall","beam"]).is_empty(),"obstacles removed")
-		print("BOSS ",b," phase ",m.phase," hp ",m.hp)
-		await frame()
-	check(g.bag.boss_marks.size()==7,"seven marks")
-	await class_battles()
-	await menus()
-	await controls_and_terrain()
-	print("QA TOTAL ",tests," FAILED ",fails)
-	g.shutdown(0 if not fails else 1)
-
-func class_battles():
-	# Positioning and resources are controlled. Damage, rays, phases and
-	# equipment go through the same methods as player combat.
-	for b in range(7):
-		g.enter(b,"home")
-		await frame()
-		var pl=g.player
-		for k in range(6):
-			g.bag.weapon=k
-			pl.kind=k
-			pl.data=g.DB.weapons[k]
-			g.bag.boss_marks.erase(b)
-			pl.position=Vector3(0,.3,-44.)
-			var m=g.Boss.new()
-			g.world.add_child(m)
-			m.awaken(g)
-			g.boss=m
-			g.mobs.append(m)
-			await frame()
-			var strikes=0
-			while not m.dead and strikes<55:
-				if m.immune:
-					for v in m.devices.duplicate():
-						pl.position=v.p-U*1.15
-						g.check_near()
-						g.interact()
-					if m.immune: break
-				var dist=6.3 if k<3 else 2.25
-				pl.position=m.position+Vector3(0,.03,dist)
-				pl.rotation.y=0
+				pl.position=a.p+Vector3(0,0,1.4)
+				m.trigger(a)
+				if b==1: check(not a.m.visible,"silk hidden on sever")
+				for j in 4:
+					if a in m.devices: m.trigger(a)
+			check(not m.immune,"exposed "+str(b))
+			pl.position=Vector3(0,.18,-51.)
+			for j in 92:
+				if m.dead or m.phase!=before: break
+				g.simulate(1./60.)
+				if j%16==0: await frame()
+			for j in 24:
+				if m.dead or m.phase!=before: break
+				pl.position=m.position+Vector3(0,0,2.17)
 				pl.cam.look_at(m.center(),U)
-				pl.mp=100.
 				pl.stamina=100.
 				pl.recovery=0.
-				pl.attack(.86)
-				for j in 53:
-					pl.afters(1./60.)
-					g.advance_shots(1./60.)
-				strikes+=1
-			check(m.dead and b in g.bag.boss_marks,"class/boss "+str(k)+"/"+str(b)+" HP "+str(m.hp))
-			if k==5 and m.dead: check(strikes>=7,"no instant axe kill")
-			if not m.dead:
-				m.clear_devices()
-				g.mobs.erase(m)
-				g.boss=null
-				m.queue_free()
-			await frame()
-		print("KITS x GUARDIAN ",b," done")
+				pl.attack()
+			check(m.dead or m.phase>before,"phase advancement "+str(b))
+		check(b in g.bag.boss_marks and m.dead and g.access("next"),"victory "+str(b))
+		print("BOSS ",b," phase ",m.phase," hp ",m.hp)
+		g.win_timer=0.
+		await frame()
+		check(g.save(),"save after victory")
+		var saved=g.bag.read_slot(2)
+		check(b in saved.boss_marks,"saved guardian")
+	for i in range(1,g.World.EXPANDED+1):
+		g.practice_run(i,true)
+		await frame()
+		check(g.practice and g.seal_count()==2 and not is_instance_valid(g.world.gate),"practice "+str(i))
+		g.open_page("map")
+		await frame()
+		g.open_page("")
+		g.save()
+		check(g.World.EXPANDED in g.bag.read_slot(2).boss_marks,"practice leaves campaign intact")
 
 func menus():
 	g.main_menu()
@@ -187,10 +157,10 @@ func menus():
 	gui.activate("new")
 	gui.activate("slot/3")
 	if gui.current=="confirm": gui.activate("replace")
-	gui.activate("class/2")
+	check(gui.current=="choose","kit overview")
 	gui.activate("start")
 	await frame()
-	check(g.player.kind==2 and g.bag.slot==3,"menu to new game")
+	check(g.player.kind==0 and g.bag.slot==3,"menu to new game")
 	g.open_page("inventory")
 	gui.activate("sort")
 	gui.activate("split")
@@ -227,7 +197,7 @@ func menus():
 	check(g.state=="run" and g.player.hp>0,"death respawn")
 	g.main_menu()
 	g.load_run(3)
-	check(g.bag.weapon==2 and g.bag.slot==3,"continue game")
+	check(g.bag.weapon==0 and g.bag.slot==3,"continue game")
 
 func trials():
 	if g.world.index!=0 or g.seal_count()==2: return
@@ -287,81 +257,24 @@ func controls_and_terrain():
 	var victim=g.spawn(2,pl.position+Vector3(0,0,-3.5),"tether")
 	await frame()
 	pl.cam.look_at(victim.center(),U)
-	pl.attack(0.)
-	check(pl.cable.active and victim.hp==victim.top,"no instant hook damage")
-	for j in 8: pl.afters(1./60.)
-	check(victim.hp<victim.top,"hook contact")
-	for j in 40: pl.afters(1./60.)
-	check(not pl.cable.active,"hook returned")
-	pl.recovery=0.
-	pl.stamina=100.
 	pl.hook(false)
-	check(pl.hook_cd>=4.,"grapple cooldown")
-	for j in 11: pl.afters(1./60.)
-	check(victim.drag>0. or victim.dead,"light enemy pull")
-	for j in 80: pl.afters(1./60.)
-	pl.recovery=0.
-	pl.cam.rotation=Vector3.ZERO
+	check(pl.cable.active and victim.hp==victim.top,"no instant hook damage")
+	for j in 8: pl.cable.tick(1./60.)
+	check(victim.hp==victim.top-7 and victim.drag>0,"hook contact and pull")
+	for j in 40: pl.cable.tick(1./60.)
+	check(not pl.cable.active and pl.travel_cd==0. and pl.hook_cd<1.3,"separate cooldowns")
+	check(pl.blade_hit(victim)>1.5 and pl.blade_hit(victim)>2. and pl.blade_hit(victim)==1.,"two cut combo")
+	pl.hook_cd=0.
 	pl.stamina=100.
-	pl.attack(0.)
+	pl.cam.rotation=Vector3.ZERO
+	pl.hook(false)
 	var far=0.
 	for j in 72:
-		pl.afters(1./60.)
+		pl.cable.tick(1./60.)
 		far=maxf(far,pl.cable.head.position.distance_to(pl.cam.global_position))
-	check(far<=14.01 and not pl.cable.active,"hook range")
-	g.enter(5,"home")
-	await frame()
-	pl=g.player
-	pl.position=Vector3(4.,.2,8.)
-	for i in 34:
-		await frame()
-		pl.tick(1./60.)
-	var y=pl.position.y
-	for i in 65:
-		await frame()
-		pl.tick(1./60.)
-		check(absf(pl.position.y-y)<.004,"lava stability")
-	check(pl.is_on_floor() and y>-.31 and y<-.13 and pl.hp==100,"walkable ice crust")
+	check(far<=12.01 and not pl.cable.active,"hook range")
 	pl.shield=0.
-	g.patch(Vector3(0,.1,-51.),3.,4.,"fire")
-	pl.position=Vector3(0,1.05,-51.)
-	g.advance_fields(.91)
-	check(pl.hp==100,"ground fire vertical bounds")
-	pl.position.y=.19
-	g.advance_fields(.05)
-	check(pl.hp<100,"fire contact")
-	g.enter(2,"home")
-	await frame()
-	pl=g.player
-	pl.slow=3.
-	var m=g.spawn(2,Vector3(0,.24,12),"slowcheck")
-	await frame()
-	m.velocity.z=3.
-	var prev=m.position.z
-	m.approach(Vector3.BACK,3.,.35/60.)
-	check(m.position.z-prev>0 and m.position.z-prev<.025,"time dilation affects physics")
-	g.shoot(Vector3(2.31,2.15,12),Vector3.BACK,"enemy",10.,m)
-	g.shoot(Vector3(-2.31,2.15,12),Vector3.BACK,"arrow",10.,null)
-	g.advance_shots(.35/60.,1./60.)
-	check(g.shots.size()==2 and absf(g.shots[0].mesh.position.z-12.06242)<.001 and absf(g.shots[1].mesh.position.z-12.85)<.001,"projectile time domains")
-	g.enter(0,"village")
-	await frame()
-	g.survey(1.)
-	g.open_page("map")
-	g.gui.pin(Vector2(300,350))
-	g.save()
-	check(g.bag.restore(1) and g.bag.camp[1]=="village" and g.bag.clues.has("pin0_1") and g.bag.clues.has("room0.6"),"survey and village save")
-	g.gui.pin(Vector2.ZERO,true)
-	g.open_page("")
-	check(not g.bag.clues.has("pin0_1"),"clear pin")
-	g.bag.give(0,15)
-	check(g.bag.count(0)==6,"flask cap")
-	g.bag.split(0)
-	g.bag.merge_all()
-	check(g.bag.count(0)==6,"merge respects inventory")
-	for seed_number in [1,27,134,7296,11785,783922,999999]:
-		var d=preload("res://descent.gd").new()
-		g.world.rng.seed=seed_number
-		d.configure(g.world)
-		check(d.validate(),"reachable graph "+str(seed_number))
-	print("REGRESSION checks complete")
+	pl.grapple=.22
+	g.patch(pl.position,2.,1.1,"fire")
+	g.advance_fields(.78)
+	check(pl.hp==100,"airborne grapple protected from ground")

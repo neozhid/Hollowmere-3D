@@ -17,6 +17,18 @@ var danger=0.
 var motif=""
 var blizzard=0.
 var rain=0.
+var lit=0.
+var pulse_ring
+var ring_age=0.
+var ring_speed=0.
+var breath=0.
+var signpost=""
+var locked=0.
+var warning=0.
+var dive=Vector3.ZERO
+var aim_point=Vector3.ZERO
+var anchors=[]
+
 
 func awaken(g):
 	game=g
@@ -45,6 +57,28 @@ func title(): return DB.biomes[region][2+game.opts.lang]
 
 func wave():
 	phase+=1
+	wind=0.
+	stun=0.
+	resting_time=0.
+	next_wave=2.4
+	warning=0.
+	locked=0.
+	lit=0.
+	for a in anchors: a.queue_free()
+	anchors.clear()
+	if is_instance_valid(pulse_ring): pulse_ring.queue_free()
+	pulse_ring=null
+	for a in game.fields:
+		if a.ttl<60 and a.type!="ice": a.ttl=0.
+	if region==1 and phase>1:
+		# Silk only exists until the initial fall. She hunts freely thereafter.
+		clear_devices()
+		immune=false
+		hatch(CENTER+Vector3(-4.,.15,2.))
+		hatch(CENTER+Vector3(4.,.15,-2.))
+		game.toast(game.l("Полювання · спалах знищує яйця","Hunt · flash the eggs before they hatch"))
+		game.sound("roar",center())
+		return
 	immune=true
 	latch=0.
 	next_wave=2.4
@@ -53,10 +87,12 @@ func wave():
 	blizzard=0
 	clear_devices()
 	if region==1: position=CENTER+U*5.
+	elif region in [2,3]: position=CENTER+U*.2
 	var n=3 if region in [0,3] or phase==3 else 2
 	for i in n:
 		var a=TAU*i/n+(.26*phase if n==3 else 0.)
 		var p=CENTER+Vector3(cos(a)*6.,.09,sin(a)*7.+1.)
+		if region==2: p.z+=(-1. if i==0 else 1.)*phase*2.1
 		if region==6: p.y=3.35+phase*.27
 		build_node(p,i)
 	shield_mesh.visible=region in [2,3,4,5,6]
@@ -72,31 +108,103 @@ func build_node(p,i):
 		m.rod(-U*.31,U*.22,.79,.57,game.world.rock.lightened(.27))
 		m.rod(U*.2,U*1.14,.25,.19,Color("b28c58"))
 	if region==1:
-		m.rod(U*.39,U*11,.059,.042,Color("e7ccff"))
-		m.rod(U*5.,Vector3(-p.x,6.,CENTER.z-p.z),.062,.03,Color("fee3ff"))
-		m.rod(U*.91,Vector3(-p.x,6.,CENTER.z-p.z),.034,.064,Color("d9cefc"))
+		for k in 6:
+			var v=Vector3.RIGHT.rotated(U,k*PI/3.)
+			m.rod(v*.76,v*.28+U*1.35,.037,.017,Color("dfc4fc"),5)
+		m.ring(U*1.15,.36,.05,Color("e4c6ff"),10,true)
 	elif region==4:
 		m.rod(U*.83,U*1.22,.21,.59,Color("d3803d"))
 	elif region==5:
 		m.ring(U*1.33,.64,.11,Color("76caff"),12)
 		m.rod(-Vector3.RIGHT*.7+U*1.33,Vector3.RIGHT*.7+U*1.33,.07,.07,Color("76caff"))
-		m.rod(U*1.33,Vector3(-p.x,1.33,CENTER.z-p.z),.18,.17,Color("456274"))
+		m.ring(U*1.33,.39,.048,Color("cf9045"),8)
 	elif region==2:
-		m.rod(U*1.33,Vector3(sign(p.x)*7.,6.,0.),.078,.078,c)
+		m.ring(U*1.34,.53,.053,Color("70dbfc"),6,true)
 	elif region==0 or region==3:
 		for j in 6:
 			m.gem(Vector3(cos(j)*.32,1.26,sin(j)*.32),Vector3(.29,.18,.29),game.world.flora)
-		m.rod(U*.1,Vector3(-p.x,.16,CENTER.z-p.z),.129,.19,Color("866341"))
+		if region==3:
+			for k in 3:
+				var v=Vector3.RIGHT.rotated(U,k*2.09)*.39
+				m.rod(v*.2,v+U*.95,.12,.041,game.world.flora)
 	m.finish()
 	var y=1.45 if region!=6 else 0.
 	m.gem(U*y,Vector3(.36,.58,.39),c,6)
 	m.ring(U*y,.88,.047,Color("fff2b3"),4)
 	m.finish(1.66)
-	devices.append({"p":p+U*y,"m":m,"id":i})
+	var a={"p":p+U*y,"m":m,"id":i,"turns":1,"silk":null,"beam":null}
+	devices.append(a)
+	if region==1:
+		# Each strand belongs to its own knot. The local Z axis is stretched
+		# between the socket and the moving abdomen, never across the room.
+		a.silk=m.at(U*y)
+		for k in 3:
+			var off=Vector3.RIGHT.rotated(Vector3.BACK,TAU*k/3.)*.047
+			for j in 10:
+				var b=off.rotated(Vector3.BACK,j*1.2)-Vector3.BACK*j*.1
+				var end=off.rotated(Vector3.BACK,(j+1)*1.2)-Vector3.BACK*(j+1)*.1
+				a.silk.rod(b,end,.026,.023,Color("efceff") if k==1 else Color("ad90cb"),5)
+		a.silk.finish(1.12)
+		tension(a)
+	elif region==2:
+		a.turns=1+((phase+i)%2)
+		a.beam=m.at(U*y)
+		a.beam.rod(Vector3.ZERO,Vector3.FORWARD*5.6,.046,.023,game.world.aura,6)
+		a.beam.finish(1.62)
+		orient(a)
+	elif region==3:
+		a.shroud=m.at(U*y)
+		a.shroud.gem(Vector3.ZERO,Vector3(.68,.83,.68),Color("8444af"),9,.15)
+		a.shroud.finish(1.1,false,.67)
+
+func orient(a):
+	var v=a.p.direction_to(center())
+	a.beam.look_at(a.p+v.rotated(U,a.turns*.81),U)
+
+func tension(a):
+	var end=center()+Vector3(sign(a.p.x)*1.01,.16,.0)
+	var delta=end-a.p
+	a.silk.basis=Basis.looking_at(delta.normalized(),U)*Basis.from_scale(Vector3(1,1,delta.length()))
+
+func illuminate():
+	var pl=game.player
+	lit=3.2
+	if region==1:
+		for egg in eggs.duplicate():
+			var q=egg.p+U*.63
+			if pl.cam.global_position.distance_to(q)<7. and pl.forward().dot(pl.cam.global_position.direction_to(q))>.44:
+				egg.m.queue_free()
+				eggs.erase(egg)
+				game.spark(q,Color("ffd481"))
+		if not immune and breath<=0:
+			stun=.95
+			wind=0.
+			breath=6.
+	elif region==2:
+		if immune and not devices.is_empty():
+			for a in devices: game.line(a.p,center(),Color("ffd389"),1.4)
+		elif breath<=0:
+			stun=1.36
+			breath=6.
+			wind=0.
+	elif region==3:
+		for a in devices: a.shroud.visible=false
+		game.toast(game.l("Спори розсіяні · ріж вузли","Spores dispersed · cut the nodes"),1.25)
+
+func release(a):
+	if not a in devices: return
+	devices.erase(a)
+	a.m.hide()
+	a.m.queue_free()
+	game.spark(a.p,game.world.aura)
+	game.sound("seal",a.p)
+
 
 func clear_devices():
 	for a in devices:
-		if is_instance_valid(a.m): a.m.queue_free()
+		if is_instance_valid(a.m):
+			a.m.hide()
+			a.m.queue_free()
 	devices.clear()
 
 func trigger(a):
@@ -104,11 +212,18 @@ func trigger(a):
 	if region==6 and game.player.position.y<.83:
 		game.toast(game.l("Підстрибни до печатки","Jump up to the seal"))
 		return
-	devices.erase(a)
-	a.m.queue_free()
-	game.spark(a.p,game.world.aura)
-	game.sound("seal",a.p)
-	if region==2: game.line(a.p,center(),game.world.aura,.69)
+	if region==2:
+		a.turns-=2 if lit>0 else 1
+		if a.turns>0:
+			orient(a)
+			game.sound("clash",a.p)
+			game.toast(game.l("Ще один поворот","One more turn"),.85)
+			return
+		game.line(a.p,center(),game.world.aura,.84)
+	if region==3 and lit<=0:
+		game.toast(game.l("Спалахи ліхтаря знімуть покрив","Flash your lantern to remove the veil"),1.5)
+		return
+	release(a)
 	if region==5: game.line(a.p,center(),Color("50cafa"),1.5)
 	if region==4:
 		game.player.cold=0.
@@ -118,18 +233,23 @@ func trigger(a):
 		shield_mesh.visible=false
 		stun=3.9 if region==1 else 1.8
 		wind=0.
-		if region==1: position=CENTER+U*.1
+		if region==1:
+			position=CENTER+U*.1
+			body.rotation.z=0.
+			game.sound("stone",position)
 		exposed=10.
+		next_wave=stun+1.6
 		game.toast(game.l("Захист знято · атакуй","Defences down · strike"),2.1)
 
 func damage(amount,interrupt=0.,element=""):
+	if dead: return
 	if immune:
 		if region==0: amount*=.13
 		else:
 			game.sound("clash",position,-6)
 			return
 	amount*=1. if stun<=0 else 1.12
-	# Preserve phase timing even with stacked equipment and a charged axe.
+	# Preserve phase timing across upgrades and timed finishers.
 	amount=minf(amount,top*.162)
 	if phase<phase_cap:
 		var stop=top*(1.-float(phase)/phase_cap)
@@ -158,18 +278,31 @@ func skill(pl):
 				game.patch(p+Vector3(2,0,1),2.,4.,"root")
 				game.shatter()
 		1:
-			game.patch(p,2.76,6.1,"web")
-			game.shoot(center(),center().direction_to(pl.position+U),"poison",9,self)
-			if volley%2==1 and game.mobs.size()<10:
-				hatch(CENTER+Vector3(sin(t)*4,.1,cos(t)*4.))
+			if immune or volley%2:
+				if eggs.size()<2: hatch(CENTER+Vector3(sin(t)*5.,.16,cos(t)*5.))
+				game.sound("spores",center())
+				game.shoot(center(),center().direction_to(pl.position+U),"poison",9,self)
+			else:
+				warning=.94
+				aim_point=CENTER+(p-CENTER).limit_length(9.4)
+				aim_point.y=.18
+				game.sound("danger",position)
+				game.patch(aim_point,1.67,2.25,"web")
 		2:
-			game.beam(center(),pl.position+U)
-			if volley%2==0:
-				game.obstacle(CENTER+Vector3(cos(t)*3.,0.,sin(t)*4.),Vector3(4.,2.7,.64),6.)
+			game.sound("spell",center())
+			var aim=pl.position+U
+			game.beam(center(),aim)
+			if phase>=2:
+				for s in [-1,1]: game.beam(center(),center()+(aim-center()).rotated(U,.43*s))
+			resting_time=1.31
 		3:
-			game.patch(p,3.3,7.,"poison")
-			game.patch(CENTER+Vector3(cos(t)*6.,0.,sin(t)*6.),2.4,4.,"root")
-			if volley%2: game.clone(11,CENTER+Vector3(sin(t)*5.,0.,cos(t)*5.))
+			if volley%2:
+				shockwave(4.6+phase*.88)
+			else:
+				game.sound("spores",center())
+				for j in range(-phase,phase+1):
+					game.shoot(center(),center().direction_to(pl.position+U).rotated(U,j*.3),"poison",8,self)
+				if phase==2 and not has_minion(): game.clone(13,CENTER+Vector3(sin(t)*5.,0.,cos(t)*5.))
 		4:
 			game.patch(p,3.46,8.,"frost")
 			if volley%2==1:
@@ -188,6 +321,35 @@ func skill(pl):
 				game.obstacle(CENTER+Vector3(cos(t)*4.,0.,sin(t)*4.),Vector3(2.6,1.31,2.6),7.)
 			if phase==3: game.beam(center(),pl.position+U)
 
+func has_minion():
+	for m in game.mobs:
+		if m.summoned and not m.dead: return true
+	return false
+
+func shockwave(speed):
+	if is_instance_valid(pulse_ring): pulse_ring.queue_free()
+	ring_age=0.
+	ring_speed=speed
+	pulse_ring=Model.new()
+	add_child(pulse_ring)
+	pulse_ring.ring(U*.016,1.,.021,game.world.sun,40,true)
+	pulse_ring.ring(U*.011,.947,.01,game.world.aura,40,true)
+	pulse_ring.finish(1.66)
+	pulse_ring.position.y=.2
+	game.sound("danger",position)
+
+func tick_ring(dt,pl):
+	if not is_instance_valid(pulse_ring): return
+	ring_age+=dt
+	var r=maxf(.96,(ring_age-.55)*ring_speed)
+	pulse_ring.scale=Vector3(r,1.,r)
+	if r>15.:
+		pulse_ring.queue_free()
+		pulse_ring=null
+	elif ring_age>.75 and absf(Vector2(pl.position.x-position.x,pl.position.z-position.z).length()-r)<.41:
+		if pl.is_on_floor() and pl.grapple<=0 and absf(pl.position.y-position.y)<.46:
+			pl.hurt(13,self,"poison" if region==3 else "")
+
 func tick(dt):
 	if dead: return
 	var pl=game.player
@@ -195,6 +357,11 @@ func tick(dt):
 	t+=dt
 	update_status(dt)
 	if dead: return
+	lit=maxf(0.,lit-dt)
+	breath-=dt
+	tick_ring(dt,pl)
+	if region==3:
+		for a in devices: a.shroud.visible=lit<=0
 	next_wave-=dt
 	exposed-=dt
 	blizzard-=dt
@@ -211,28 +378,48 @@ func tick(dt):
 				eggs.remove_at(j)
 				game.clone(4,a.p)
 		if immune:
-			position=CENTER+Vector3(sin(t*.66)*12.2,7.-absf(sin(t*.66))*2.25,-cos(t*.66)*3.9)
-			body.rotation.z=PI+sin(t*.66)*1.48
+			position=CENTER+Vector3(sin(t*.66)*2.6,5.4+sin(t*1.61)*.56,-cos(t*.66)*1.7)
+			for strand in devices: tension(strand)
+			body.rotation.z=PI+sin(t*.66)*.4
 			rotation.y=atan2(pl.position.x-position.x,pl.position.z-position.z)
 			if next_wave<=0: skill(pl)
 			return
+	if warning>0. and region==1:
+		warning-=dt
+		if warning<=0:
+			dive=position.direction_to(aim_point)
+			locked=minf(.62,position.distance_to(aim_point)/19.)
+			game.sound("dash",position)
+		return
+	if locked>0 and region==1:
+		locked-=dt
+		velocity=dive*19.
+		move_and_slide()
+		if position.distance_to(pl.position)<2.32:
+			pl.hurt(13,self)
+			locked=0.
+		if locked<=0:
+			resting_time=.89
+			velocity=Vector3.ZERO
+		return
 	var d=pl.position-position
 	d.y=0.
 	var gap=d.length()
 	var dir=d.normalized()
-	if stun>0: dir=Vector3.ZERO
+	if stun>0 or resting_time>0: dir=Vector3.ZERO
 	elif wind>0:
 		wind-=dt
 		dir=Vector3.ZERO
 		if wind<=0:
-			if absf(pl.position.y-position.y)<2. and gap<4.08 and game.clear(center(),pl.cam.global_position):
-				pl.hurt(dmg,self,"frost" if region==4 else "fire" if region==5 else "")
-			cd=1.55 if region!=4 else .92
-	elif gap<3.46 and cd<=0:
-		max_wind=.99 if region in [0,5] else .63
-		wind=max_wind
-		game.sound("wind",position)
-	if next_wave<=0 and stun<=0: skill(pl)
+			impact(pl,"frost" if region==4 else "fire" if region==5 else "")
+			cd=1.84 if region!=4 else 1.34
+			resting_time=.85 if region in [0,2,5] else .61
+	elif next_wave<=0:
+		skill(pl)
+		dir=Vector3.ZERO
+	elif gap<3.55 and cd<=0:
+		prepare(pl,4.08,1.02 if region in [0,2,5] else .72)
+		dir=Vector3.ZERO
 	if region==3:
 		rotation.y=atan2(d.x,d.z)
 		dir=Vector3.ZERO

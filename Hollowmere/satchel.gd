@@ -23,7 +23,7 @@ const FIELDS=["stacks","equipped","belt","notes","seen","abilities","boss_marks"
 
 func start(k,id,seed_number):
 	seed_value=seed_number
-	weapon=k
+	weapon=0
 	slot=id
 	stacks=[[0,4],[1,2],[2,2],[3,1],[4,1],[13,1],[7,1]]
 	visited=[0]
@@ -118,10 +118,11 @@ func parse(path):
 	if not (data is Dictionary) or data.get("schema")!=1: return {}
 	for k in FIELDS:
 		if not data.has(k) or typeof(data[k])!=typeof(get(k)): return {}
-	if data.camp.size()!=2 or data.camp[0] not in range(7) or data.camp[1] not in (["home","haven","village"] if data.camp[0]==0 else ["home","haven"]): return {}
+	if data.camp.size()!=2 or data.camp[0] not in range(7) or data.camp[1] not in ["home","haven","village"]: return {}
 	if data.weapon not in range(6) or data.equipped.size()!=6 or data.equipped[0] not in [13,14,15] or data.belt.size()!=5: return {}
 	for a in data.stacks:
 		if not a is Array or a.size()!=2 or a[0] not in range(DB.items.size()) or a[1]<1: return {}
+	data.weapon=0 # Legacy saves keep their weapon tier and inventory.
 	return data
 
 func read_slot(i):
