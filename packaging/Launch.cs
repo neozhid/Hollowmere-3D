@@ -5,7 +5,7 @@ using System.Reflection;
 using System.Diagnostics;
 [assembly: AssemblyTitle("Hollowmere")]
 [assembly: AssemblyProduct("Hollowmere")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion(Release.Version+".0.0")]
 class Hollowmere {
     [STAThread] static int Main(string[] args) {
         var folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Game");

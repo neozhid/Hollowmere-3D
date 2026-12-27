@@ -11,10 +11,10 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 [assembly: AssemblyTitle("Hollowmere • Встановлення")]
 [assembly: AssemblyProduct("Hollowmere")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion(Release.Version+".0.0")]
 
 static class Bundle {
-    public const string Edition="0.3";
+    public const string Edition=Release.Version;
     public static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Hollowmere",Edition);
     public static readonly string[] Files={"Hollowmere.exe","Hollowmere.ico","Game/Hollowmere.exe","Game/Hollowmere.pck","GODOT_LICENSE.txt","START_UA.txt","PROJECT_STATUS.md"};
     public static string Game {get{return Path.Combine(Root,"Hollowmere.exe");}}
@@ -86,14 +86,13 @@ static class Bundle {
     }
     public static string Link(string folder,string root) {
         Directory.CreateDirectory(folder);
-        var p=Path.Combine(folder,"Hollowmere.lnk");
-        if(File.Exists(p)) p=Path.Combine(folder,"Hollowmere 0.3.lnk");
-        if(File.Exists(p)) throw new IOException("Обидва ярлики вже існують.");
+        var p=Path.Combine(folder,"Hollowmere "+Edition+".lnk");
+        if(File.Exists(p)) throw new IOException("Ярлик для цієї версії вже існує.");
         var obj=(IShellLink)new LinkObject();
         try {
             obj.SetPath(Path.Combine(root,"Hollowmere.exe"));
             obj.SetWorkingDirectory(root);
-            obj.SetDescription("Hollowmere 0.3");
+            obj.SetDescription("Hollowmere "+Release.Version);
             obj.SetIconLocation(Path.Combine(root,"Hollowmere.ico"),0);
             ((IPersistFile)obj).Save(p,true);
         } finally { Marshal.FinalReleaseComObject(obj); }
@@ -138,14 +137,14 @@ class Wizard:Form {
     }
     public Wizard(){
         AutoScaleMode=AutoScaleMode.None;
-        Text="Hollowmere  •  0.3";
+        Text="Hollowmere  •  "+Release.Version;
         ClientSize=new Size(660,440);
         BackColor=dark;ForeColor=paper;
         DoubleBuffered=true;MaximizeBox=false;FormBorderStyle=FormBorderStyle.FixedSingle;StartPosition=FormStartPosition.CenterScreen;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("crest.png"))
         using(var image=Image.FromStream(stream)) crest=new Bitmap(image);
-        Print("П І Д З Е М Н І   К О Р О Л І В С Т В А       /       0.3",25,22,13,Color.FromArgb(242,199,127));
+        Print("П І Д З Е М Н І   К О Р О Л І В С Т В А       /       "+Release.Version,25,22,13,Color.FromArgb(242,199,127));
         title=Print("Hollowmere",49,68,49,paper);
         title.Font=new Font("Georgia",48,GraphicsUnit.Pixel);
         Print("Встановлення для Windows  •  64 біти",118,30,17,teal);
@@ -160,9 +159,9 @@ class Wizard:Form {
         go=Btn("Встановити",415,368,210,true);
         choose.Click+=(s,e)=>{
             using(var picker=new FolderBrowserDialog()){
-                picker.Description="Вибери батьківську папку для Hollowmere 0.3";
+                picker.Description="Вибери батьківську папку для Hollowmere "+Release.Version;
                 if(picker.ShowDialog()==DialogResult.OK) {
-                    Bundle.Root=Path.Combine(picker.SelectedPath,"Hollowmere","0.3");
+                    Bundle.Root=Path.Combine(picker.SelectedPath,"Hollowmere",Release.Version);
                     RefreshState();
                 }
             }
