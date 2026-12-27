@@ -61,11 +61,31 @@ func run(game):
 	f.close()
 	check(g.bag.restore(1),"recover backup")
 	g.save()
+	transfer()
 	await controls_and_terrain()
 	await menus()
 	await campaign()
 	print("QA TOTAL ",tests," FAILED ",fails)
 	g.shutdown(0 if fails==0 else 1)
+
+func transfer():
+	var old=g.Bag.new()
+	old.slot_prefix="qa_earlier"
+	old.start(0,2,99412)
+	old.camp=[3,"haven"]
+	old.boss_marks=[1,0,2,3]
+	check(old.save(),"save earlier campaign")
+	var later=g.Bag.new()
+	later.slot_prefix="qa_import_"+str(Time.get_ticks_usec())
+	later.previous_prefix=old.slot_prefix
+	check(later.restore(2) and later.seed_value==99412 and later.boss_marks==old.boss_marks,"import earlier slot")
+	later.camp=[4,"home"]
+	later.give(0,50)
+	later.give(5,50)
+	check(later.count(0)==6 and later.count(5)==8,"limited flask and resin capacity")
+	check(later.save() and later.read_slot(2).camp[0]==4,"new slot has priority")
+	check(old.read_slot(2).camp[0]==3 and old.read_slot(2).stacks[0][1]==4,"earlier slot preserved")
+	DirAccess.remove_absolute(later.filename(2))
 
 func campaign():
 	g.new_game(0,2,526)
@@ -82,13 +102,33 @@ func campaign():
 				var floor_hit=g.ray(foot+U*1.4,foot-U*1.1)
 				check(not floor_hit.is_empty(),"room floor "+str(id))
 				check(not g.ray(foot+U*1.6,foot+U*29.).is_empty(),"room ceiling "+str(id))
+			if b==4:
+				d.pressure=1.
+				g.player.cold=1.
+				g.player.position=d.hearths[0]
+				d.update(g,1.5)
+				check(d.pressure==0. and g.player.cold==0.,"hearth warms player")
+				d.use_switch(g,"switch_west","use")
+				check(g.access("switch_west"),"ice requires a flash")
+			if b==5:
+				var river=d.warm_spots[Vector2i(-3,8)]
+				check(river.heat.visible and not river.glow.visible,"hot sluice at entry")
+			if b==6:
+				d.use_switch(g,"switch_east","hit")
+				check(g.access("switch_east"),"dagger cannot close distortion")
+				for id in d.crossings: check(d.in_void(d.point(id)-U*3.),"fall under suspended span")
 			for label in ["west","east"]:
 				g.use_object(label)
 				check(g.access(label),"seal locked "+label)
 				var id="switch_"+label
 				for j in 4:
-					if g.access(id): d.use_switch(g,id,"flash" if b==3 else "use")
+					if g.access(id): d.use_switch(g,id,"flash" if b in [3,4] else "hook" if b==6 else "use")
 				check(not g.access(id),"switch "+id)
+			if b==5:
+				for rec in d.warm_spots.values():
+					check(not rec.heat.visible and rec.glow.visible,"valve cools its circuit")
+			if b==6:
+				for id in d.pads: check(d.warm_spots[id].glow.visible,"shortcuts unlocked")
 		g.use_object("west")
 		g.use_object("east")
 		await frame()
@@ -112,6 +152,18 @@ func campaign():
 				m.trigger(m.devices[0])
 				check(m.devices.size()==3,"covered nodes cannot break")
 				m.illuminate()
+			if b>=4:
+				if m.warning>0: m.finish_cast(pl)
+				var expected=["shards","vents","pull"][b-4]
+				m.volley=1
+				m.skill(pl)
+				check(m.warning>.72 and m.motif==expected and is_instance_valid(m.warning_mesh),"second attack telegraphed "+expected)
+				m.finish_cast(pl)
+				check(m.warning==0. and m.warning_mesh==null,"cast releases telegraph")
+				if b==6:
+					pl.position=Vector3(0,.12,-49.)
+					m.trigger(m.devices[0])
+					check(m.devices.size()==(3 if stage==2 else 2),"ground cannot bypass high seals")
 			var before=m.phase
 			for a in m.devices.duplicate():
 				pl.position=a.p+Vector3(0,0,1.4)
@@ -120,6 +172,9 @@ func campaign():
 				for j in 4:
 					if a in m.devices: m.trigger(a)
 			check(not m.immune,"exposed "+str(b))
+			if b==5:
+				for plate in m.forge_shell: check(not plate.visible,"cooled armour released")
+			if b==4: check(m.anchors.size()==2,"two warm braziers")
 			pl.position=Vector3(0,.18,-51.)
 			for j in 92:
 				if m.dead or m.phase!=before: break
@@ -140,6 +195,13 @@ func campaign():
 		check(g.save(),"save after victory")
 		var saved=g.bag.read_slot(2)
 		check(b in saved.boss_marks,"saved guardian")
+		g.use_object("next")
+		var next_id=0 if b==1 else 2 if b==0 else b+1
+		if next_id==7:
+			check(g.endgame and g.gui.current=="ending","final portal reaches ending")
+		else:
+			check(g.state=="travel" and g.pending_scene==next_id,"next campaign portal "+str(b))
+			g.state="run"
 	for i in range(1,g.World.EXPANDED+1):
 		g.practice_run(i,true)
 		await frame()

@@ -113,6 +113,7 @@ func practice_run(b,arena):
 	bag=Bag.new()
 	if in_test: bag.slot_prefix="qa_session"
 	bag.start(0,1,7296)
+	if b>=4: bag.take(0)
 	for i in b:
 		if b==1 and i==0: continue
 		bag.abilities.append(i)
@@ -140,7 +141,11 @@ func load_run(id):
 	practice=false
 	bag=Bag.new()
 	if in_test: bag.slot_prefix="qa_session"
-	if bag.restore(id): enter(bag.camp[0],bag.camp[1],true)
+	if bag.restore(id):
+		if bag.camp[0]==3 and 3 in bag.boss_marks and 4 not in bag.visited:
+			# An imported 0.4 ending may still point to the forest entrance.
+			enter(3,"haven",true)
+		else: enter(bag.camp[0],bag.camp[1],true)
 
 func save():
 	autosave=0.
@@ -318,7 +323,7 @@ func action_hint():
 		"seal": return locked_trial(nearby) if locked_trial(nearby)!="" else l("Пробудити печатку","Awaken seal")
 		"portal":
 			var b=destination(nearby)
-			if practice or b>World.EXPANDED: return l("Завершити забіг","Finish run")
+			if practice or (b>World.EXPANDED and b<7): return l("Завершити забіг","Finish run")
 			return DB.biomes[b][opts.lang] if b<7 else l("Завершити мандрівку","Complete journey")
 		"item": return DB.items[world.table[nearby].item][opts.lang]
 	return ""
@@ -428,16 +433,28 @@ func use_object(id,solved=false):
 				"loft": loot=[12,15,8,11,10,9,3][world.index]
 				"hoard": loot=[14,11,15,12,10,8,9][world.index]
 				_: loot=[10,14,9,8,15,12,11][world.index]
-			if bag.count(loot): loot=3
+			# Climbing and rune vaults pay for optional upgrades. Common supply
+			# caches do not hand out the endgame blade or a full belt.
+			var rare=id in ["loft","hoard"]
+			if not rare and loot in [14,15]: loot=5
+			if bag.count(loot)>0 and loot>5: loot=5
+			if bag.full(loot):
+				for option in [2,1,3,4,0]:
+					if not bag.full(option):
+						loot=option
+						break
+			if bag.full(loot):
+				toast(l("Запас повний · повернись пізніше","Pack full · come back later"))
+				return
 			bag.give(loot)
-			var add_flask=bag.count(0)<6
-			if add_flask: bag.give(0,1)
+			var add_flask=(rare or world.index==0 and id=="ford") and loot!=0 and not bag.full(0)
+			if add_flask: bag.give(0)
 			sound("seal")
 			toast(item_name(loot)+("   ·   "+item_name(0)+" ×1" if add_flask else ""))
 		"item":
 			var type=a.item
-			if type==0 and bag.count(0)>=6:
-				toast(l("Усі шість фляг повні","All six flasks are full"))
+			if bag.full(type):
+				toast(item_name(type)+" · "+l("запас повний","full"))
 				return
 			bag.give(type)
 			if type==16:
@@ -480,6 +497,7 @@ func killed(m):
 		var b=world.index
 		m.clear_devices()
 		for a in m.eggs: a.m.queue_free()
+		if b==3: bag.camp=[b,"haven"]
 		bag.boss_marks.append(b)
 		bag.abilities.append(b)
 		world.table.next.mesh.visible=true
@@ -506,7 +524,9 @@ func killed(m):
 			bag.history.append(m.uid)
 			if m.kind not in bag.seen: bag.seen.append(m.kind)
 			var k="drop"+str(bag.kills)
-			if bag.kills%3==0: world.pickup(k,m.position,5 if bag.kills%2 else 1)
+			if bag.kills%4==0:
+				var drop=5 if bag.kills%8==0 else 1
+				if not bag.full(drop): world.pickup(k,m.position,drop)
 		else: sound("hit",m.position)
 
 func die():
@@ -521,7 +541,8 @@ func objective():
 	var b=world.index
 	if is_instance_valid(boss):
 		if boss.wind>0.: return l("Замах · ухилися вбік","Windup · dodge sideways")
-		if boss.warning>0.: return l("Стрибок · відійди від павутини","Leap · move away from the web")
+		if boss.warning>0.: return boss.warning_text()
+		if is_instance_valid(boss.pulse_ring): return l("Стрибок через хвилю","Jump over the wave")
 		if boss.immune: return world.uniforms[11+opts.lang]
 		if boss.stun>.1 or boss.resting_time>.16: return l("Вікно для удару","Opening · strike now")
 		return l("Атакуй боса","Attack the guardian")
@@ -814,6 +835,18 @@ func pictures():
 		fades=0
 		hint_time=0
 		await snap(str(b))
+		if b>=4:
+			practice_run(b,true)
+			await get_tree().physics_frame
+			player.position=Vector3(0,.19,-45.)
+			player.cam.rotation=Vector3.ZERO
+			simulate(.016)
+			boss.skill(player)
+			fades=0.
+			hint_time=0.
+			await snap("boss"+str(b))
+	open_page("practice")
+	await snap("practice")
 	shutdown()
 
 func snap(label):

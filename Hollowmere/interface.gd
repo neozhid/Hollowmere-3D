@@ -354,7 +354,7 @@ func pause():
 		list1.remove_at(2)
 		list1.remove_at(2)
 		list1.insert(1,["travel",l("Між таборами","Fast travel")])
-		list1.insert(2,["save",l("Зберегти гру","Save game")])
+		if not game.practice: list1.insert(2,["save",l("Зберегти гру","Save game")])
 		if bag.count(5)>=2 and bag.count(0)<6: list1.insert(3,["craft",l("Зварити зілля","Brew a flask")+"   ·   2 "+game.item_name(5).to_lower()])
 	for j in list1.size(): button(list1[j][0],list1[j][1],88,204+55*j,329,43,j==0)
 	if camp:
@@ -577,6 +577,10 @@ func hud():
 	gauge(96,61,166,9,pl.stamina/100.,Color("80d092"))
 	if pl.kind in [1,2] or pl.mp<99.9: gauge(96,77,166,9,pl.mp/100.,Color("67bfff"))
 	var y=110
+	if w.index in [4,5] and w.depths!=null and w.depths.pressure>.01:
+		txt(l("Мороз","Frost") if w.index==4 else l("Жар","Heat"),39,y,16,P,bold)
+		gauge(110,y-11,127,9,w.depths.pressure,TEAL if w.index==4 else BLOOD)
+		y+=24
 	var effects1=[["venom","Отрута","Poison"],["web","Павутина","Webbed"],["cold","Холод","Frost"],["fury","Бурштин","Amber"],["burn","Горіння","Burn"],["absorb","Поглинання","Absorption"],["slow","Зсув часу","Time slip"]]
 	for a in effects1:
 		if pl.get(a[0])>0.:
@@ -587,6 +591,8 @@ func hud():
 		var b=game.boss
 		txt(b.title(),640,42,22,P,display,1)
 		gauge(406,54,468,13,b.hp/b.top,Color("bd5372"))
+		var panel_w=clampf(bold.get_string_size(game.objective(),HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+52.,238.,634.)
+		rect(640-panel_w*.5,71,panel_w,28,Color(.026,.038,.065,.78))
 		txt(("◇ " if b.immune else "")+game.objective(),640,91,16,GOLD if b.immune else TEAL,bold,1,610)
 		for a in b.devices:
 			if not pl.cam.is_position_behind(a.p):
@@ -620,7 +626,11 @@ func hud():
 		var w1=ui_font.get_string_size(prompt,0,-1,18).x+93.
 		rect(640-w1*.5,499,w1,44,HALF)
 		diamond(667-w1*.5,521,15,GOLD,false)
-		txt(game.controls.label("use"),667-w1*.5,527,15,GOLD,bold,1,25)
+		var action="use"
+		if game.focus==null and game.nearby.begins_with("switch_"):
+			if w.index in [3,4]: action="attack" if pl.lamp.visible else "lamp"
+			if w.index==6: action="guard"
+		txt(game.controls.label(action),667-w1*.5,527,15,GOLD,bold,1,26)
 		txt(prompt,696-w1*.5,527,18,P)
 	if game.hint_time>0 and not (fight and game.hint==game.objective()):
 		var h=game.hint
@@ -635,6 +645,8 @@ func hud():
 			rect(x-27,633,54,54,HALF,Color(GOLD,.53))
 			var id=bag.belt[i]
 			icon(id,x,661,15)
+			if pl.sip>0.:
+				rect(x-25,684-48*clampf(pl.sip/2.15,0.,1.),50,48*clampf(pl.sip/2.15,0.,1.),Color(.056,.1,.14,.65))
 			txt(game.controls.label("slot"+str(i+1)),x-22,649,12,DIM,bold)
 			txt(bag.count(id),x+23,682,13,P,bold,2)
 	diamond(1219,655,27,HALF)

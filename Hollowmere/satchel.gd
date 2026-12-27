@@ -18,7 +18,8 @@ var slot=1
 var kills=0
 var elapsed=0.
 var deaths=0
-var slot_prefix="run"
+var slot_prefix="run07"
+var previous_prefix="run"
 const FIELDS=["stacks","equipped","belt","notes","seen","abilities","boss_marks","clues","opened","visited","history","seed_value","weapon","camp","slot","kills","elapsed","deaths"]
 
 func start(k,id,seed_number):
@@ -35,10 +36,15 @@ func count(id):
 		if a[0]==id: sum+=a[1]
 	return sum
 
+const LIMITS=[6,4,4,3,3,8]
+
+func full(id):
+	return id>=0 and id<LIMITS.size() and count(id)>=LIMITS[id]
+
 func give(id,n=1):
 	if id<0 or id>=DB.items.size(): return
-	if id==0:
-		n=mini(n,6-count(0))
+	if id<LIMITS.size():
+		n=mini(n,LIMITS[id]-count(id))
 		if n<=0: return
 	for a in stacks:
 		if a[0]==id:
@@ -101,6 +107,9 @@ func equip(id,pos=-1):
 func max_hp():
 	return 125 if 11 in equipped else 100
 
+func flask_floor():
+	return 3 if 3 in abilities else 4
+
 func power():
 	return [1.,1.22,1.4][equipped[0]-13]
 
@@ -128,6 +137,11 @@ func parse(path):
 func read_slot(i):
 	var data=parse(filename(i))
 	if data.is_empty(): data=parse(filename(i)+".bak")
+	if data.is_empty() and (slot_prefix=="run07" or previous_prefix!="run"):
+		# Import an earlier journey only until this build has its own save.
+		var legacy="user://%s_%s.hms"%[previous_prefix,i]
+		data=parse(legacy)
+		if data.is_empty(): data=parse(legacy+".bak")
 	return data
 
 func restore(i):

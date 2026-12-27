@@ -134,12 +134,18 @@ func expedition():
 		var id="switch_"+label
 		var pos=g.world.table[id].pos
 		await walk(pos.x,pos.z+1.66)
-		if d.chapter==3:
+		if d.chapter in [3,4]:
 			p.lamp.visible=true
 			p.mp=100.
 			p.recovery=0. # Movement harness advances move() only.
 			p.rotation.y=0.
 			p.light_pulse()
+		elif d.chapter==6:
+			p.rotation.y=0.
+			p.hook_cd=0.
+			p.stamina=100.
+			p.hook(false)
+			for j in 48: p.cable.tick(1./60.)
 		else:
 			for j in 4:
 				if not g.access(id): break
@@ -148,7 +154,9 @@ func expedition():
 		await walk(center.x,center.z)
 		await walk(center.x,center.z-1.8)
 		use(label)
-		if g.access(label): errors.append("trial locked "+label)
+		if g.access(label):
+			errors.append("trial locked "+label+" in "+str(d.chapter))
+			print(errors.back())
 		here=dest
 	if not await follow(itinerary(d,here,Vector2i.ZERO)): return false
 	return await walk(0,-17.)

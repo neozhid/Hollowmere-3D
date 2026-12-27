@@ -154,7 +154,7 @@ func tick(dt):
 			g.spark(b,Color("e5bc6a"))
 		head.position=b
 		if not anchor:
-			if g.strike_node(a,dir,a.distance_to(b),.955):
+			if g.strike_node(a,dir,a.distance_to(b),.955,"hook"):
 				struck=true
 				retract=true
 			else:

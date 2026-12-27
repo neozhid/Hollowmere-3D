@@ -96,8 +96,8 @@ func device(a,dir,reach,limit):
 			score=align
 	return pick
 
-func strike_node(a,dir,reach,limit):
-	if world.index>0 and world.depths!=null and world.depths.tool(self,a,dir,reach,limit,"hit"):
+func strike_node(a,dir,reach,limit,method="hit"):
+	if world.index>0 and world.depths!=null and world.depths.tool(self,a,dir,reach,limit,method):
 		player.hitmark=.18
 		return true
 	if not is_instance_valid(boss): return false

@@ -52,11 +52,11 @@ func start_point(id):
 func height_at(p):
 	return floor_y(p.x,p.z)
 func near_pit(p):
-	return (depths==null and index==6 and absf(p.z-8.)<3.5 and absf(p.x)>1.9) or (index==0 and depths.in_void(p))
+	return (depths==null and index==6 and absf(p.z-8.)<3.5 and absf(p.x)>1.9) or (depths!=null and depths.in_void(p))
 func set_crest(v):
 	for k in light_runes:
 		k.visible=v
-const EXPANDED=3
+const EXPANDED=6
 const MID=Vector3(0,0,-54)
 const SPAWN=Vector3(0,.13,16)
 

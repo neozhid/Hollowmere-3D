@@ -173,19 +173,20 @@ func refill():
 	burn=0.
 	shield=1.
 	heal=.4
-	if bag.count(0)<4: bag.give(0,4-bag.count(0))
+	if bag.count(0)<bag.flask_floor(): bag.give(0,bag.flask_floor()-bag.count(0))
 
 func drink(i):
 	if sip>0 or bag.count(i)<1 or i>4: return false
 	match i:
 		0:
 			if hp>=bag.max_hp(): return false
-			hp=minf(hp+45.,bag.max_hp())
+			hp=minf(hp+38.,bag.max_hp())
 		1:
 			if stamina>=100 and mp>=100: return false
 			mp=minf(mp+55.,100)
 			stamina=minf(stamina+55.,100)
 		2:
+			burn=0.
 			web=0.
 			venom=0.
 			cold=0.
@@ -193,7 +194,7 @@ func drink(i):
 		3: fury=25.
 		4: game.area(global_position,8,12,3.)
 	bag.take(i)
-	sip=1.12
+	sip=2.15 if i==0 else 1.19
 	heal=.36
 	game.sound("drink")
 	return true
@@ -277,8 +278,9 @@ func move(dt):
 		velocity.z=launch.z*15
 		velocity.y-=19.8*dt
 	else:
-		velocity.x=move_toward(velocity.x,axis.x*speed,dt*39.)
-		velocity.z=move_toward(velocity.z,axis.z*speed,dt*39.)
+		var grip=12. if game.world.index in [4,6] and game.world.depths!=null and game.world.depths.slip else 39.
+		velocity.x=move_toward(velocity.x,axis.x*speed,dt*grip)
+		velocity.z=move_toward(velocity.z,axis.z*speed,dt*grip)
 		velocity.y-=19.8*dt
 	impact_speed=maxf(impact_speed,-velocity.y)
 	move_and_slide()
