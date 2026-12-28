@@ -338,14 +338,32 @@ func camp(p,id):
 	fires.append(flame)
 	add_light(p+U*1.4,Color("ff9040"),9,6.,true)
 	mark(id,"camp",p)
-	var a=p+X*(2.6 if id=="home" else -2.2 if id=="village" else -2.2*flip)-Z*.5
+	# Only the spring has a clear pitch. Settlement and arena fires have a hearth.
+	if id!="home" or index!=0:
+		for side in [-1,1]:
+			var post=p+Z*.94*side
+			rod(post-U*.11,post+U*1.32,.064,.045,ASH)
+			rod(post+U*1.06,post+U*1.17,.081,.079,ORN)
+		rod(p+U*1.24-Z*1.06,p+U*1.24+Z*1.06,.045,.047,ASH)
+		rod(p+U*.93,p+U*1.24,.024,.024,ORN)
+		gem(p+U*.89,Vector3(.26,.21,.26),Color("383236"),8,.035)
+		ring(p+U*1.03,.224,.024,ORN,9,true)
+		finish()
+		return
+	var a=p+X*2.32-Z*.91
+	var peak=a+U*1.83
 	for i in [-1,1]:
-		rod(a+X*i*1.53-Z,a+U*2.2-Z,.085,.075,ASH)
-		rod(a+X*i*1.53+Z,a+U*2.2+Z,.085,.075,ASH)
-		quad(a+X*i*1.63-Z*1.21,a+X*i*1.63+Z*1.21,a+U*2.18+Z*1.21,a+U*2.18-Z*1.21,Color("bf7740"))
-		tri(a+X*i*1.5+Z,a+X*i*.61+Z,a+U*2.1+Z,Color("d49959"))
-	rod(a+U*2.2-Z*1.4,a+U*2.2+Z*1.4,.075,.075,ORN)
-	solid(a+U,Vector3(2,2,2))
+		var foot=a+X*i*1.22
+		var mid=foot.lerp(peak,.52)-U*.12
+		for s in [-1,1]:
+			rod(foot+Z*s*1.04,peak+Z*s*1.04,.058,.048,ASH)
+			rod(mid+Z*s,foot+Z*s*1.27+X*i*.18,.023,.018,ORN)
+		quad(foot-Z*1.11,foot+Z*1.11,mid+Z*1.11,mid-Z*1.11,Color("915132"))
+		quad(mid-Z*1.11,mid+Z*1.11,peak+Z*1.11,peak-Z*1.11,Color("b3703c"))
+		tri(foot+Z,a+X*i*.56+Z,peak+Z,Color("d49959"))
+		tri(foot-Z,a-Z,peak-Z,Color("683e31"))
+	rod(peak-Z*1.29,peak+Z*1.29,.067,.064,ORN)
+	solid(a+U*.75,Vector3(1.86,1.51,2.13))
 	finish()
 
 func mark(id,kind,p):

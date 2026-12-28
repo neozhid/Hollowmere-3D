@@ -304,11 +304,11 @@ func move(dt):
 		cable.pause=0.
 		velocity=Vector3.ZERO
 		impact_speed=0.
-	if game.world.depths!=null and is_on_floor() and global_position.z> -9 and not game.world.depths.on_bridge(position):
+	if game.world.depths!=null and is_on_floor() and global_position.z> -9:
 		var id=game.world.depths.locate(position)
 		var bank=game.world.depths.wild.footing(position)
 		if bank!=null: last_bank=bank
-		elif id in game.world.depths.cells and position.distance_to(game.world.depths.point(id))<2.25: last_bank=position+U*.24
+		elif not game.world.depths.on_bridge(position) and id in game.world.depths.cells and position.distance_to(game.world.depths.point(id))<2.25: last_bank=position+U*.24
 	if global_position.y< -3.2 or game.world.near_pit(position):
 		hurt(30,null,"fall",true)
 		if hp>0:
@@ -405,15 +405,18 @@ func light_pulse():
 		if m.dead or m.position.distance_to(position)>7.: continue
 		if forward().dot(cam.global_position.direction_to(m.center()))<.52 or not game.clear(cam.global_position,m.center()): continue
 		if not m.is_boss:
-			m.stun=maxf(m.stun,1.18)
+			m.stun=maxf(m.stun,1.75 if m.kind in [23,24,25] else 1.18)
+			m.block=0.
+			m.hanging=false
 			m.wind=0.
 			m.cd=maxf(m.cd,.55)
 		elif m.region not in [1,2,3]: m.illuminate()
 		game.spark(m.center(),Color("ffdb7f"))
 	if is_instance_valid(game.boss) and game.boss.region in [1,2,3]:
 		game.boss.illuminate()
-	if game.world.index>0 and game.world.depths!=null:
-		game.world.depths.tool(game,cam.global_position,forward(),6.4,.59,"flash")
+	if game.world.depths!=null:
+		if not game.world.depths.locks.hit(game,cam.global_position,forward(),6.4,"flash") and game.world.index>0:
+			game.world.depths.tool(game,cam.global_position,forward(),6.4,.59,"flash")
 	for field in game.fields:
 		if field.type in ["web","poison"] and field.m.position.distance_to(position)<5. and field.ttl<60.: field.ttl=0.
 

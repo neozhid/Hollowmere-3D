@@ -68,6 +68,7 @@ func run(game):
 	await controls_and_terrain()
 	await menus()
 	await campaign()
+	await trials_and_creatures()
 	print("QA TOTAL ",tests," FAILED ",fails)
 	g.shutdown(0 if fails==0 else 1)
 
@@ -83,6 +84,14 @@ func test_seeds():
 			var d=preload("res://descent.gd").new() if b==0 else preload("res://expedition.gd").new()
 			d.configure(a)
 			check(d.validate() and d.wild.spans.size()>0,"seed topology %d/%d"%[b,j])
+			for cut in d.CUTS:
+				var found=false
+				for id in d.cells:
+					if id.y!=cut or d.N not in d.cells[id].doors: continue
+					found=true
+					if id in d.wild.rooms:
+						check(id+d.N not in d.wild.rooms[id].ids,"stage boundary inside span")
+				check(found,"missing stage boundary %d/%d"%[b,cut])
 			for span in d.wild.spans: kinds[span.kind]=true
 			layouts[hash(d.wild.rooms.keys())]=true
 			var other=d.get_script().new()
@@ -146,6 +155,17 @@ func campaign():
 		await frame()
 		check(g.world.topology_ok,"connected "+str(b))
 		var d=g.world.depths
+		for stage in 2:
+			var lock=d.locks.stages[stage]
+			check(not lock.panels.is_empty() and not lock.open,"closed tier on entry "+lock.key)
+			for id in d.cells:
+				if id.y!=d.CUTS[stage] or d.N not in d.cells[id].doors: continue
+				check(id in d.locks.doors and d.locks.doors[id] in lock.panels,"every parallel doorway locked "+str(id))
+			for panel in lock.panels:
+				for x in [-1.12,0.,1.12]:
+					var p=panel.p+Vector3(x,1.51,0.)
+					var hit=g.ray(p+Vector3.BACK,p+Vector3.FORWARD)
+					check(hit.get("collider")==panel.hull,"closed door collision "+lock.key)
 		if b==0: trials()
 		else:
 			for id in d.cells:
@@ -312,6 +332,45 @@ func campaign():
 		g.open_page("")
 		g.save()
 		check(g.World.EXPANDED in g.bag.read_slot(2).boss_marks,"practice leaves campaign intact")
+
+func trials_and_creatures():
+	g.practice_run(0,false)
+	await frame()
+	var locks=g.world.depths.locks
+	var lock=locks.stages[0]
+	var panel=lock.panels[0]
+	g.player.position=panel.p+Vector3.BACK*3.7
+	var eye=g.player.cam.global_position
+	var aim=eye.direction_to(panel.targets[lock.order[0]].p)
+	check(locks.hit(g,eye,aim,6.4,"flash") and lock.value==0,"wrong tool leaves chime closed")
+	check(locks.hit(g,eye,aim,6.4,"hook") and lock.value==1,"first chime")
+	lock.value=0
+	locks.load_progress(g.bag,"home")
+	check(lock.value==1 and not lock.open,"restore partial chime")
+	locks.activate(g,lock,lock.order[2],panel.p)
+	check(lock.value==0 and not lock.open,"wrong chime resets sequence")
+	for i in lock.order: locks.activate(g,lock,i,panel.p)
+	locks.load_progress(g.bag,"home")
+	for frame1 in lock.panels:
+		check(lock.open and frame1.hull.collision_layer==0 and not frame1.mesh.visible,"restored open chime")
+	check(not locks.stages[1].open,"other tier stays closed")
+	g.player.position=g.world.spawn_point
+	for i in g.DB.creatures.size():
+		var mob=g.spawn(i,g.player.position+Vector3.FORWARD*2.8,"probe/"+str(i))
+		mob.tick(.016)
+		check(mob.body.variant==i and mob.body.visible and mob.body.get_child_count()>0,"model "+str(i))
+		mob.rotation.y=0.
+		mob.damage(6.)
+		var after=mob.hp
+		mob.damage(6.)
+		if mob.species in ["knight","giant"]:
+			check(after-mob.hp<2. and (mob.wind>0. if mob.species=="knight" else mob.block>0.),"defence "+str(i))
+		elif i==2: check(mob.breakaway>0.,"hound evades combo")
+		if i==6: check(not mob.hanging,"hit dislodges hanging spider")
+		mob.dead=true
+		g.mobs.erase(mob)
+		mob.queue_free()
+	await frame()
 
 func menus():
 	g.main_menu()

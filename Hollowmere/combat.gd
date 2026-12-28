@@ -97,6 +97,9 @@ func device(a,dir,reach,limit):
 	return pick
 
 func strike_node(a,dir,reach,limit,method="hit"):
+	if world.depths!=null and world.depths.locks.hit(self,a,dir,reach,method):
+		player.hitmark=.18
+		return true
 	if world.index>0 and world.depths!=null and world.depths.tool(self,a,dir,reach,limit,method):
 		player.hitmark=.18
 		return true
@@ -366,7 +369,7 @@ func shatter():
 
 func spotted(m):
 	if m.kind not in bag.seen: bag.seen.append(m.kind)
-	sound("growl",m.position,-4.)
+	m.voice()
 
 func spawn(id,p,key,copy=false):
 	var m=Mob.new()

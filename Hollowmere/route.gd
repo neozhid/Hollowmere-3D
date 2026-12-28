@@ -9,6 +9,7 @@ func frame():
 	await g.get_tree().physics_frame
 	var before=p.position
 	p.tick(1./60)
+	g.world.depths.locks.tick(g,1./60.)
 	if g.world.index>0: g.world.depths.mechanisms(g,1./60.)
 	if g.world.index==0 and (p.hp<=0 or before.distance_to(p.position)>1.2) and trace_y>0:
 		print("FALL ",before," to ",p.position," vel ",p.velocity," hp ",p.hp)
@@ -66,11 +67,58 @@ func cross_span(span,dest):
 			return false
 	return true
 
+func unlock_tier(d,panel):
+	var gates=d.locks
+	var lock=gates.stages[panel.stage]
+	if lock.open: return true
+	if not await walk(panel.p.x,panel.p.z+4.12,.24): return false
+	var picks=[]
+	match lock.mode:
+		gates.MIRROR:
+			for j in 3:
+				for n in (4-((lock.value>>(j*2))&3))%4: picks.append(j)
+		gates.FROST:
+			for n in range(1,8):
+				var lights=lock.value
+				for j in 3:
+					if n & (1<<j): lights^=gates.MASKS[j]
+				if lights==7:
+					for j in 3:
+						if n & (1<<j): picks.append(j)
+					break
+		gates.BALANCE:
+			for j in 3:
+				if (lock.target^lock.value)&(1<<j): picks.append(j)
+		gates.BLOOM: picks=[0,1,2]
+		_: picks=lock.order.duplicate()
+	p.lamp.visible=true
+	for i in picks:
+		for wait in 260:
+			if p.mp>=25. and p.stamina>=12. and p.hook_cd<=0 and not p.cable.active and p.recovery<=0. and (lock.mode!=gates.BLOOM or gates.ready_flower(i)): break
+			await frame()
+		p.cam.look_at(panel.targets[i].p,Vector3.UP)
+		if lock.mode in [gates.BLOOM,gates.FROST]: p.light_pulse()
+		else: p.hook(false)
+		for wait in 32: await frame()
+	p.cam.rotation=Vector3.ZERO
+	print("TIER ",lock.key," ",lock.open," ",lock.value," at ",p.position," inputs ",picks)
+	if not lock.open: errors.append("tier "+lock.key)
+	return lock.open
+
 func follow(seq):
 	var d=g.world.depths
 	var prev=null
 	for s in seq:
 		var id=Vector2i(s[0],s[1])
+		var prev_id=prev if prev!=null else d.locate(p.position)
+		if prev_id in d.locks.doors and prev_id+d.N==id:
+			if not await unlock_tier(d,d.locks.doors[prev_id]): return false
+		if id in d.broken:
+			var pair=d.broken[id]
+			if not await walk(pair[0].x,pair[0].z,.18): return false
+			if not await cross_span({"ids":[prev_id,id],"route":pair},id): return false
+			prev=id
+			continue
 		if id in d.wild.rooms and prev in d.wild.rooms[id].ids:
 			if not await cross_span(d.wild.rooms[id],id): return false
 		if not await walk(s[0]*18.,s[1]*18.): return false

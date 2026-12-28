@@ -64,7 +64,7 @@ func region(b):
 		p.play()
 		beds.append(p)
 
-func fx(id,p=null,level=.0):
+func fx(id,p=null,level=.0,pitch=1.):
 	if g.opts.sfx<=.001: return
 	var a=sample(id)
 	if not a: return
@@ -78,7 +78,7 @@ func fx(id,p=null,level=.0):
 	if p!=null: node.position=p
 	node.stream=a
 	node.volume_db=linear_to_db(g.opts.sfx)+level+(-13. if id in ["step","pick","wind"] else -6.)
-	node.pitch_scale=rng.randf_range(.93,1.07)
+	node.pitch_scale=pitch*rng.randf_range(.97,1.03)
 	node.finished.connect(node.queue_free)
 	node.play()
 

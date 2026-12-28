@@ -20,14 +20,18 @@ const DARK=Color("172837")
 const MOSS=Color("609653")
 const FLOOR=Color("6c7960")
 const STEP=18.
+const CUTS=[9,3]
 var w
 var cells={}
 var routes=[]
+var stone=ShaderMaterial.new()
+var locks=preload("res://thresholds.gd").new()
 var wild=preload("res://wilds.gd").new()
 var rng=RandomNumberGenerator.new()
 var order=[]
 var path_side=1
 var lamps=[]
+var broken={}
 var vane=[]
 var portal_h=Vector3(0,39.5,135)
 var ramp_start=Vector2i(0,11)
@@ -158,6 +162,10 @@ func part(p):
 
 func build():
 	var a=w.get_ref()
+	stone.shader=preload("res://stone.gdshader")
+	stone.set_shader_parameter("mineral",a.floor_tint.lerp(a.rock,.35))
+	stone.set_shader_parameter("bloom",a.flora.lerp(a.aura,.17))
+	stone.set_shader_parameter("damp",[.81,.43,.64,.61,.95,.07,.41][a.index])
 	for id in cells:
 		var p=point(id)
 		var c=cells[id]
@@ -172,6 +180,7 @@ func build():
 	mouth_to_arena()
 	rift()
 	quests()
+	locks.build(self)
 	paths()
 	a.finish()
 
@@ -200,7 +209,13 @@ func face_strip(m,a,b,top_a,top_b,col):
 		var bend=Vector3(.96,1,.96) if f==.68 else Vector3(1.024,1,1.024) if f==.26 else Vector3(.88,1,.88)
 		var u=a.lerp(top_a,f)*bend
 		var v=b.lerp(top_b,f)*bend
-		m.quad(prev_a,prev_b,v,u,tint(col))
+		var center=(prev_a+prev_b+v+u)*.25
+		center*=Vector3(.93+.056*sin(center.x*3.+center.y),1.,.94+.058*cos(center.z*2.))
+		var shade=tint(col)
+		m.tri(prev_a,prev_b,center,shade)
+		m.tri(prev_b,v,center,shade.darkened(.052))
+		m.tri(v,u,center,shade)
+		m.tri(u,prev_a,center,shade.lightened(.019))
 		prev_a=u
 		prev_b=v
 
@@ -228,7 +243,7 @@ func room(m,id):
 		var rise=edge(id,dir) if open else 0.
 		var ledge=abyss and not open and ((id.y==5 and dir==N) or (id.y==3 and dir==S))
 		var bridge_end=abyss and cells.get(id+dir,{}).get("style","")=="bridge"
-		var width=clampf(r*rand_size(.89,1.),3.93,8.45)
+		var width=clampf(r*rand_size(.84,1.),3.93,8.12)
 		var jamb=d*width+U*rise*((width-inner)/5.5)
 		var mouth=d*9.+U*rise
 		for s in [-1,1]:
@@ -277,7 +292,7 @@ func room(m,id):
 						m.gem(arch+U*3.45,Vector3(.72,.82,.8),tint(src),6,.24)
 				if abyss: m.quad(q,post,post-U*34.,q-U*34.,src)
 			elif not ledge:
-				face_strip(m,jamb,q,crown,ceiling,src)
+				face_strip(m,jamb,q,jamb+U*(h-jamb.y),q+U*(h-q.y),src)
 			if not abyss: m.tri(ceiling,crown,apex,tint(src))
 			elif not open: m.quad(jamb,q,q-U*34.,jamb-U*34.,src)
 			if s==1 and not ledge:
@@ -289,7 +304,63 @@ func room(m,id):
 				m.gem(bend*.968+U*.88,Vector3(.92,rand_size(1.66,3.82),.72),tint(src),6,.23)
 			if not ledge and not abyss:
 				strata(m,corner,bend,v,h,src,cave)
-	m.finish(0,true)
+	m.finish(0,true,1.,stone)
+	if not abyss: borders(m,c,cave)
+
+# Keep the strip down the middle of the ramp clear. The clustered borders
+# mask repeated doorway silhouettes without changing the navigation mesh.
+func borders(m,c,a):
+	var sparks=m.at(Vector3.ZERO)
+	var tone=a.rock.lerp(a.floor_tint,.36)
+	for dir in c.doors:
+		var half=c.doors[dir]
+		var d=axis(dir)
+		var side=d.cross(U)
+		var slope=edge(locate(m.position),dir)/5.5
+		var stone_arch=dir==N or dir==E
+		for s in [-1,1]:
+			var v=side*s
+			var post=d*8.88+v*half+U*(slope*5.38)
+			if stone_arch:
+				for j in 5:
+					var u=post+U*(j*.72+.24)+v*.43
+					m.gem(u,Vector3(.56+.13*cos(j),.69,.61+.11*sin(j*2)),tone.darkened(.05*j),6,.24)
+				for j in 4:
+					var t=(j+.5)*PI/8.
+					var u=post-v*half*(1.-cos(t))+U*(3.12+1.06*sin(t))
+					m.gem(u,Vector3(.66,.56,.67),tone.lightened(.02*j),6,.23)
+				if a.index in [0,1,3]:
+					var tip=post+U*3.6
+					for j in 4:
+						var p=tip-v*j*.21
+						var q=p-U*(.47+.32*sin(j*8.1+s))
+						m.rod(p+U*.8,q,.037,.009,a.flora.lerp(tone,.43),4)
+						sparks.gem(q,Vector3(.046,.094,.04),a.aura,4)
+			for j in 9:
+				var t=3.54+.6*j+m.dice.randf_range(-.2,.2)
+				var base=d*t+v*(half+m.dice.randf_range(-.31,.12))+U*(slope*(t-3.5))
+				var size1=m.dice.randf_range(.091,.39)
+				m.gem(base,Vector3(size1*1.1,size1*.62,size1),tone,5,.27)
+				if j%3==0:
+					var cluster=base-v*.12
+					for k in 4:
+						var p=cluster+d*(k-1.5)*.118
+						var tip=p+U*(.21+.43*m.dice.randf())-v*.083+d*(k-1.5)*.148
+						if a.index in [0,3]:
+							var mid=p.lerp(tip,.6)
+							m.tri(p,mid+d*.089,mid-d*.089,a.flora.darkened(.28))
+							m.tri(mid+d*.089,mid-d*.089,tip,a.flora)
+							if k==1: sparks.gem(tip,Vector3(.089,.048,.08),a.sun,5)
+						else:
+							m.rod(p-U*.19,tip,.121,.015,a.flora.lerp(tone,.43),5)
+							if k==2: sparks.rod(tip-U*.073,tip+U*.09,.049,.002,a.aura,4)
+				if j==6 and s==1 and not stone_arch:
+					var p=base+U*.92
+					m.rod(base-U*.14,p,.084,.059,BRASS)
+					sparks.gem(p+U*.11,Vector3(.117,.25,.12),a.sun,6)
+					a.add_light(m.position+p-v*.45+U*.32,a.sun,5.8,1.52)
+	m.finish()
+	sparks.finish(1.22)
 
 func strata(m,corner,bend,v,h,src,cave):
 	# Broken shelves follow the wall foot rather than the path grid.
@@ -343,7 +414,7 @@ func stream_finish(m):
 	m.finish(0,false,1.,mat)
 
 func stream_x(z):
-	if z>198.: return (z-198.)*3.41
+	if z>198.: return (z-198.)*2.81
 	return .58*sin((z-180.)*.38)
 
 func river():
@@ -355,9 +426,9 @@ func river():
 		var z=200.-i*.25
 		var x=stream_x(z)
 		var width=.83+.17*cos(z*.68)+.45*smoothstep(194.,199.,z)
-		var y=elevation(x,z)+.086
+		var y=(48. if z>198. else elevation(x,z))+.086
 		if absf(z-180.)<2.99: y=45.74
-		var side=Vector3(1,0,-3.41).normalized() if z>198. else X
+		var side=Vector3(1,0,-2.81).normalized() if z>198. else X
 		var p=Vector3(x,y,z)
 		var pair=[p-side*width,p+side*width]
 		if i>0 and absf(z-180.)>2.54:
@@ -369,7 +440,7 @@ func river():
 		prev=pair
 	stream_finish(brook)
 	bank.finish()
-	fall(bank,Vector3(path_side*18.+3.66,42.,180.),6.)
+	fall(bank,Vector3(path_side*18.+2.65,42.,179.),8.)
 	# Lower tributary between the sink, flooded tunnel and cache.
 	var channel=part(Vector3.ZERO)
 	prev=[]
@@ -423,6 +494,32 @@ func bridge(m,id):
 	var dh=edge(id,dir)
 	var f=d+U*(dh/9.)
 	var width=1.29
+	if id.y==4 and w.get_ref().index==0:
+		var ends=[]
+		for s in [1,-1]:
+			var bank=f*s*5.21
+			var pad=m.position+bank
+			w.get_ref().anchor(pad+U*3.07,side)
+			wild.landings.append(pad)
+			ends.append(pad)
+			var deck=m.solid(f*s*6.56-U*.098,Vector3(2.62,.21,5.03))
+			deck.basis=Basis(side,f.normalized().cross(side),f.normalized()).orthonormalized()
+			for j in 11:
+				var p=f*s*(8.78-.437*j)
+				m.bricks(p-U*.11,side*(1.34+.065*sin(j)),U*.094,f*.211,BARK.lightened(.035*(j%4)))
+			for k in [-1,1]:
+				var post=bank+side*k*1.18
+				m.rod(post-U*.39,post+U*1.05,.083,.076,BARK)
+				m.rod(post+U*.92,post+U*1.02,.108,.108,BRASS)
+				m.rod(post+U*.83,post+f*s*3.78+U*.77,.039,.042,GOLD)
+				m.rod(post+U*.83,post-f*s*.97-U*2.41,.043,.013,GOLD)
+				m.rod(post-U*.24,post+f*s*3.78-U*.22,.118,.119,BARK)
+			m.finish()
+			m.ring(bank+U*.04,.72,.029,MINT,9,true)
+			m.finish(1.27)
+		ends.sort_custom(func(a,b): return a.z>b.z)
+		broken[id]=ends
+		return
 	var start=-f*9.
 	m.bricks(-U*.236,side*width,U*.064,f*9.,BARK.darkened(.31))
 	for j in 39:
@@ -566,7 +663,16 @@ func cabin(m,pos,flip):
 		for j in 4:
 			var y=.25+j*.71
 			m.bricks(pos+U*y+out*1.635,right*2.12,U*.044,out*.053,wood)
-	m.bricks(pos+U+out*1.78,right*.51,U*1.,out*.068,DARK)
+	m.bricks(pos+U+out*1.78,right*.53,U*1.,out*.068,DARK)
+	for j in 6:
+		m.bricks(pos+U*.96+out*1.858+right*(j-2.5)*.158,right*.073,U*.958,out*.022,BARK.lightened(.027*(j%3)))
+	for j in [0.38,1.56]:
+		m.bricks(pos+U*j+out*1.894,right*.48,U*.062,out*.029,wood)
+	m.ring(pos+U*.91+out*1.934+right*.31,.078,.017,BRASS,9,false,right)
+	for j in [-1,1]:
+		m.bricks(pos+right*j*1.25+U*1.123+out*1.84,right*.49,U*.065,out*.177,wood)
+		m.bricks(pos+right*j*.59+U*1.12+out*1.78,right*.065,U*1.12,out*.117,wood)
+	m.bricks(pos+U*2.18+out*1.87,right*.78,U*.094,out*.23,wood)
 	m.finish()
 	for s in [-1,1]:
 		for i in [-1,1]:
@@ -582,11 +688,34 @@ func lamp(m,p,col):
 	m.finish(1.43)
 
 func fall(m,q,h):
+	var foam=m.at(q)
+	var curtain=m.at(q)
+	var rocks=m.at(q)
+	var basin=m.at(q)
+	var center=-X*.18+Z*.88
+	var prev_bank=center
+	for i in 19:
+		var dir=X.rotated(U,i*TAU/18.)
+		var tip=center+dir*Vector3(1.47,0,1.84)*(1.+.07*sin(i*TAU*5./18.))
+		if i: basin.floor_tri(center,tip,prev_bank,Color.WHITE)
+		prev_bank=tip
+		if dir.x>-.4:
+			rocks.gem(tip-U*.04,Vector3(.42,.26+.18*sin(i*2.4),.44),ROCK.lightened(.09),6,.28)
+	basin.position.y+=.104
+	stream_finish(basin)
 	for j in 8:
-		var v=q+Z*(j*.34)
-		m.rod(v+X*1.3+U*h,v,.19,.33,Color("76c1c7"),6)
-		m.gem(v+U*.047,Vector3(.63,.32,.4),Color("b2f2eb"),6,.25)
-	m.finish(.99,false,.54)
+		var v=Z*(j*.254)
+		var upper=v+X*(.51+.16*cos(j*1.4))+U*h
+		curtain.rod(upper,v+U*.07,.155,.19,MINT,5)
+		rocks.gem(upper-U*.25,Vector3(1.11,.62,.62),ROCK,6,.28)
+		for i in 3:
+			var p=v-X*(i*.27+.04*cos(j))+U*.117
+			foam.gem(p,Vector3(.28,.105-i*.027,.25),Color("b3e7db"),5,.33)
+	var mist=ShaderMaterial.new()
+	mist.shader=preload("res://cascade.gdshader")
+	curtain.finish(1.,false,.68,mist)
+	foam.finish(.91,false,.68)
+	rocks.finish()
 
 func embellish(id,m):
 	var a=w.get_ref()
@@ -599,7 +728,7 @@ func embellish(id,m):
 	if style in ["spring","falls","fork","garden","shrine"]:
 		tree(m,X*(r*.61)+Z*(-r*.55),8. if r>7. else 5.2)
 	if style=="spring":
-		fall(m,Vector3(6.78,0,.45),10.)
+		fall(m,Vector3(5.78,0,.88),12.7)
 		river()
 		a.add_light(m.position+Vector3(2,5,-3),Color("ffe8a4"),15.,5.4)
 	if style in ["spring","garden","falls","temple","village","fork"]:
@@ -612,7 +741,7 @@ func embellish(id,m):
 		b.finish(1.,false,.2,ray)
 		a.add_light(m.position+Vector3(0,6,-1),Color("ffdd92"),15.,4.2)
 	if style in ["wet","pool","falls","ford"]:
-		if style=="ford": fall(m,Vector3(-3.12,-.26,.54),7.6)
+		if style=="ford": fall(m,Vector3(-2.82,-.26,-.9),7.6)
 		a.add_light(m.position+Vector3(3,2,-1),MINT,11.,2.68)
 	if style in ["rails","mine","lift","wheel"]:
 		var along=X if E in c.doors else Z

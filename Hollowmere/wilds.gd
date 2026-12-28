@@ -57,6 +57,7 @@ func plan(d,region,rng):
 		for step in [Vector2i.DOWN,Vector2i.RIGHT]:
 			var nb=id+step
 			if nb not in d.cells or step not in d.cells[id].doors or nb in reserved: continue
+			if step==Vector2i.DOWN and nb.y in d.CUTS: continue
 			if region==0 and (nb.y!=2 or id.y!=1 or id.x!=d.path_side): continue
 			var pair=[nb,id] if nb.y>=id.y else [id,nb]
 			if id in main and nb in main: safe.append(pair)
@@ -76,7 +77,8 @@ func plan(d,region,rng):
 			if region==0: mode=2
 			var side1=(b-a).cross(U).normalized()*(1 if rng.randi()%2 else -1)
 			var route=[a]
-			var count=3 if mode==0 else 4
+			var climb=spans.is_empty() or mode==1
+			var count=3 if climb or mode==0 else 4
 			for j in range(1,count):
 				var t=float(j)/count
 				var p=a.lerp(b,t)
@@ -87,9 +89,11 @@ func plan(d,region,rng):
 				if mode==3: out=sin(PI*t)*4.97
 				if mode==4: out=.29*sin(t*TAU)
 				p+=side1*out+U*sin(t*PI)*rng.randf_range(-.24,.42)
+				if climb:
+					p=a.lerp(b,t)*Vector3(1,0,1)+U*((a.y if j==1 else b.y)+3.61)+side1*(1.45 if j==1 else -1.45)
 				route.append(p)
 			route.append(b)
-			var rec={"ids":pair,"kind":mode,"route":route,"h":rng.randf_range(14.,20.),"side":side1}
+			var rec={"climb":climb,"ids":pair,"kind":mode,"route":route,"h":rng.randf_range(14.,20.),"side":side1}
 			spans.append(rec)
 			for id in pair: rooms[id]=rec
 			budget-=1
@@ -268,7 +272,7 @@ func build(d,id):
 			else:
 				m.rod(q-U*.43,q,1.83,1.67,a.floor_tint,9)
 				m.rod(q-U*5.,q-U*.43,.49,1.83,rock,8)
-				if span.kind==3: m.rod(q-U*1.26,q+span.side*5.6-U*2.,1.26,1.87,rock)
+				if span.kind==3 and not span.climb: m.rod(q-U*1.26,q+span.side*5.6-U*2.,1.26,1.87,rock)
 			for k in 6:
 				var v=X.rotated(U,k*PI/3.)
 				var tip=q+v*1.18+U*.036
@@ -278,7 +282,7 @@ func build(d,id):
 		glow.rod(q+U*8.9,q+U*(top-q.y+2.),.034,.024,GOLD,4)
 	var tower=span.route.back()-m.position-span.side*5.48+length_axis.normalized()*4.56
 	landmark(m,glow,tower,a,span.kind)
-	m.finish(0,true)
+	m.finish(0,true,1.,d.stone)
 	glow.finish(1.31)
 
 func landmark(m,g,p,a,kind):

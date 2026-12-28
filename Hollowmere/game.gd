@@ -200,7 +200,9 @@ func enter(b,id,heal=true):
 	last_zone=""
 	survey_clock=0.
 	dark_level=0.
-	if world.depths!=null: world.depths.sync(bag)
+	if world.depths!=null:
+		world.depths.sync(bag)
+		world.depths.locks.load_progress(bag,id)
 	if b not in bag.visited: bag.visited.append(b)
 	if key_for(id) not in bag.opened: bag.opened.append(key_for(id))
 	bag.camp=[b,id]
@@ -553,6 +555,9 @@ func objective():
 		if boss.immune: return world.uniforms[11+opts.lang]
 		if boss.stun>.1 or boss.resting_time>.16: return l("Вікно для удару","Opening · strike now")
 		return l("Атакуй боса","Attack the guardian")
+	if world.depths!=null:
+		var clue=world.depths.locks.guide(self)
+		if clue!="": return clue
 	if b==0 and seal_count()<2:
 		var zone=world.depths.locate(player.position)
 		if zone==Vector2i(-3,6) and access("west"): return l("Запали ліхтар · дзвони за числом іскор","Light the lantern · ring by spark count") if locked_trial("west")!="" else l("Пробуди печатку за дзвонами","Touch the seal behind the bells")
@@ -569,6 +574,7 @@ func objective():
 			var z=player.position.z
 			if z>=135.: return l("Повернись до брами на розвилці","Return to the gate at the fork")
 			if z>96.: return l("Спустися крізь поселення до урвища","Descend through the village to the rim")
+			if absf(player.position.x)>32. and z>56. and z<92.: return controls.label("guard")+l(" · Зачепи кільце над дальнім краєм"," · Hook the ring across the gap")
 			if z>62.: return l("Обійди розлом по підвісних мостах","Follow the suspension bridges around the rift")
 			if z> -18.: return l("Знайди храм під корінням","Find the temple beneath the roots")
 			return l("Увійди в кільце павучих катакомб","Enter the catacomb ring")
@@ -710,6 +716,7 @@ func survey(dt):
 		world.set_crest(player.lamp.visible)
 		if world.index>0: world.depths.update(self,dt)
 		var d=world.depths
+		d.locks.tick(self,dt)
 		var dark=d.dark(p)
 		var shade=1. if dark else 0.
 		var center=d.locate(p)
@@ -721,8 +728,8 @@ func survey(dt):
 				if d.dark(d.point(q1))!=dark:
 					shade=lerpf(shade,.5,smoothstep(3.,9.,local.dot(d.axis(side))))
 		dark_level=lerpf(dark_level,shade,1.-exp(-dt*3.1))
-		sun_light.light_energy=lerpf(.22,.08,dark_level)
-		env.ambient_light_energy=lerpf(.46,.21,dark_level)
+		sun_light.light_energy=lerpf(.31,.14,dark_level)
+		env.ambient_light_energy=lerpf(.53,.32,dark_level)
 		env.fog_light_color=world.haze.lerp(Color("0c1722"),dark_level)
 		env.background_color=env.fog_light_color
 		env.fog_density=lerpf(.016,.033,dark_level) if opts.fog else 0.
@@ -785,24 +792,41 @@ func trial():
 
 func preview():
 	test_running=true
-	for b in [1,2,3,4,5,6,0]:
+	for b in [0,1,2,3,4,5,6]:
 		practice_run(b,false)
 		await get_tree().physics_frame
 		var d=world.depths
 		var span=d.wild.spans[0]
-		var views=[[span.route[0],span.route.back()+U*2.]]
+		var views=[[span.route[0],span.route[1]+U*3.07]]
 		if b!=0:
 			var p=d.point(d.trial_room("west"))
 			views.append([p+Vector3.BACK*3.27,p+U*(2.82 if b in [1,5] else 1.72)])
 		if b in [0,1,3]:
 			var p=world.spawn_point
 			views.append([p,p-Vector3.BACK*5.+U*1.20])
+		var gate1=d.locks.stages[0].panels[0]
+		var approach=gate1.p+Vector3.BACK*4.1
+		approach.y=d.elevation(approach.x,approach.z)
+		views.append([approach,gate1.p+U*1.89])
+		if b==0:
+			views.append([Vector3(1.6,32.02,108.),Vector3(-5.4,33.3,108.)])
+			views.append([Vector3(1.6,48.,197.4),Vector3(5.5,49.54,199.36)])
+		if b==4: views.append([Vector3(0,0,-3.),Vector3(0,1.4,-12.)])
+		var creature=[2,6,8,13,15,21,23][b]
+		var scene_pos=d.point(d.ramp_start)
+		views.append([scene_pos+Vector3.BACK*3.45,scene_pos+U*1.09])
 		for i in views.size():
+			if i==views.size()-1:
+				var demo=spawn(creature,scene_pos,"preview")
+				demo.position=scene_pos+U*(.96 if demo.flies else .02)
+				demo.hanging=false
+				demo.body.pose(.39,.0,false,false,false)
 			player.position=views[i][0]+U*.05
 			player.cam.look_at(views[i][1],U)
 			player.lamp.visible=i>0
 			player.tick(1./60.)
 			if b!=0: d.mechanisms(self,.2)
+			d.locks.tick(self,.2)
 			survey(.15)
 			check_near()
 			fades=0.

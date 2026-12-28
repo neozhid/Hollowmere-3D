@@ -248,7 +248,7 @@ func embellish(id,m):
 	m.finish()
 	for d in c.doors:
 		var v=axis(d)
-		var mark=v*3.24+v.cross(U)*(c.doors[d]+.24)
+		var mark=v*2.86+v.cross(U)*minf(1.88,c.doors[d]+.18)
 		caps.gem(mark+U*1.21,Vector3(.112,.245,.112),a.sun if d==N else a.aura,5)
 		m.rod(mark-U*.28,mark+U*1.12,.084,.063,BRASS,5)
 		if d==N:
@@ -368,18 +368,19 @@ func paths():
 		if id in wild.rooms or id in crossings or id in [HOME,secret_id,rest_room,Vector2i.ZERO]: continue
 		var p=point(id)
 		if count%3!=1 or id in wing.values():
-			var kind=list[count%list.size()]
+			var cursor=a.monster_sites.size()%list.size()
+			var kind=list[cursor]
 			if id in wing.values() and trial_room(wing.find_key(id))==id: continue
 			if id in wing.values():
 				var flank=1. if id==wing.west else -1.
 				a.monster_sites.append([p+U*.21+X*flank*2.03-Z*2.4,kind])
-				a.monster_sites.append([p+U*.21+X*flank*3.43+Z*2.74,list[(count+1)%list.size()]])
+				a.monster_sites.append([p+U*.21+X*flank*3.43+Z*2.74,list[(cursor+1)%list.size()]])
 				count+=1
 				continue
 			a.monster_sites.append([p+U*.21+X*1.27,kind])
 			if cells[id].r>7.4 and id!=relic_room:
-				a.monster_sites.append([p+U*.21-X*1.73+Z*1.84,list[(count+1)%list.size()]])
-		if count%7==2: a.pickup("shard"+str(count),p+X*2.31-Z*1.66,5)
+				a.monster_sites.append([p+U*.21-X*1.73+Z*1.84,list[(cursor+1)%list.size()]])
+		if count%7==2: a.pickup("shard"+str(count),p+X*1.63-Z*1.27,5)
 		count+=1
 
 # West/east survive as save keys. The actual controls are placed where
@@ -503,10 +504,13 @@ func landmarks(a):
 		marker.ring(U*.03,.29,.023,a.aura,8,true)
 		marker.finish(1.28)
 	elif chapter==4:
-		for i in 6:
-			var v=X*(-2.75+1.1*i)-Z*5.1
-			m.rod(v,v+U*(3.4+i%3),.67,.14,a.flora,6)
-			m.rod(v+U*(3.4+i%3),v+U*6.,.12,.008,a.aura,6)
+		for s in [-1,1]:
+			for i in 3:
+				var v=X*s*(3.22+.78*i)-Z*(4.7-.61*i)
+				var tip=v+U*(2.8+.87*i)+X*s*.37
+				m.rod(v-U*.36,tip,.55,.14,a.flora.lerp(a.rock,.53),6)
+				m.rod(tip,tip+U*.58,.14,.008,a.aura,6)
+		m.finish()
 	m.finish(1.13)
 	# Each chapter introduces its symbol in the safe entry alcove.
 	inscription=part(point(HOME)-Z*2.61-X*2.54)

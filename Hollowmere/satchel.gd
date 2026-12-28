@@ -18,7 +18,7 @@ var slot=1
 var kills=0
 var elapsed=0.
 var deaths=0
-var slot_prefix="run08"
+var slot_prefix="run083"
 var previous_prefix="run07"
 const FIELDS=["stacks","equipped","belt","notes","seen","abilities","boss_marks","clues","opened","visited","history","seed_value","weapon","camp","slot","kills","elapsed","deaths"]
 
@@ -137,7 +137,7 @@ func parse(path):
 func read_slot(i):
 	var data=parse(filename(i))
 	if data.is_empty(): data=parse(filename(i)+".bak")
-	var imports=[previous_prefix,"run"] if slot_prefix=="run08" else [previous_prefix] if previous_prefix!="run07" else []
+	var imports=["run08",previous_prefix,"run"] if slot_prefix=="run083" else [previous_prefix] if previous_prefix!="run07" else []
 	for prefix in imports:
 		if not data.is_empty(): break
 		var legacy="user://%s_%s.hms"%[prefix,i]
