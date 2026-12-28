@@ -54,7 +54,8 @@ func _ready():
 	add_child(soundscape)
 	soundscape.setup(self)
 	open_page("title")
-	if "photo" in args and "arenas" in args: arena_preview()
+	if "photo" in args and "finale" in args: final_preview()
+	elif "photo" in args and "arenas" in args: arena_preview()
 	elif "photo" in args and "preview" in args: preview()
 	elif "photo" in args: pictures()
 	elif "route" in args: test_running=true; await preload("res://route.gd").new().check_path(self)
@@ -188,6 +189,7 @@ func remove_world():
 	win_timer=0.
 
 func enter(b,id,heal=true):
+	if state!="travel": pending_scene=-1
 	remove_world()
 	world=World.new()
 	add_child(world)
@@ -212,6 +214,7 @@ func enter(b,id,heal=true):
 		if rec.kind in ["portal","switch","align"]: continue
 		if key_for(k) in bag.opened and rec.kind!="camp": rec.mesh.queue_free()
 	if b not in bag.boss_marks: world.table.next.mesh.visible=false
+	elif world.stage: world.stage.close()
 	if b==0 and 1 in bag.boss_marks:
 		world.table.crypt.mesh.visible=false
 	player=Player.new()
@@ -233,7 +236,7 @@ func enter(b,id,heal=true):
 	if not in_test: Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	if gui: gui.origin=""; gui.page("")
 	if is_instance_valid(soundscape): soundscape.region(b)
-	toast(DB.biomes[b][opts.lang])
+	if pending_scene<0: toast(DB.biomes[b][opts.lang])
 
 func spawn_population():
 	for i in world.monster_sites.size():
@@ -258,7 +261,7 @@ func access(id):
 	var rec=world.table[id]
 	if rec.kind in ["camp","portal","align"]: return rec.mesh.visible
 	if rec.kind=="switch" and world.index==6: return key_for(id) not in bag.opened
-	if id=="loft" and (1 not in bag.abilities or not player or player.position.y<rec.pos.y-.78): return false
+	if id=="loft" and (not player or player.position.y<rec.pos.y-.78): return false
 	if rec.kind in ["bell","gear"]: return key_for("west" if rec.kind=="bell" else "east") not in bag.opened
 	if id=="hoard" and key_for("crack") not in bag.opened: return false
 	return key_for(id) not in bag.opened
@@ -267,8 +270,9 @@ func check_near():
 	var best=3.1
 	nearby=""
 	focus=null
-	if is_instance_valid(boss) and boss.region>=4:
+	if is_instance_valid(boss) and boss.region==4:
 		for v in boss.devices:
+			if not v.get("use",false): continue
 			var d=v.p.distance_to(player.cam.global_position)
 			if d<best and clear(player.cam.global_position,v.p):
 				focus=v
@@ -279,12 +283,24 @@ func check_near():
 		var rec=world.table[id]
 		if rec.kind=="switch" and world.index==6: continue
 		var p=rec.pos+U*(1.46 if rec.kind in ["bell","gear","switch"] else .74)
+		if rec.kind=="portal": p=rec.pos+U*1.82
 		if rec.kind=="wall": p+=rec.mesh.basis.z*.24
 		if rec.kind=="gear": p+=Vector3.BACK*.61
 		if rec.kind=="bell": p+=Vector3.BACK*.21
 		var d=player.cam.global_position.distance_to(p)
 		var dir=player.cam.global_position.direction_to(p)
 		var dot=player.forward().dot(dir)
+		if rec.kind=="chest":
+			# The lid, latch and near edge can be reached independently of the centre.
+			if d>3.43 or (dot<.08 and d>1.65): continue
+			var eye=player.cam.global_position
+			var top=rec.pos+U*.97
+			var front=top+Vector3(clampf(eye.x-top.x,-.51,.51),-.23,clampf(eye.z-top.z,-.37,.37))
+			var score=eye.distance_to(front)+.91*(1.-dot)-.31
+			if score<best and (clear(eye,p) or clear(eye,top) or clear(eye,front)):
+				nearby=id
+				best=score
+			continue
 		if dot<-.25 and d>1.66: continue
 		d+=maxf(0.,.44-dot)*.71
 		if d<best and clear(player.cam.global_position,p-dir*(.73 if rec.kind=="bell" else .01)):
@@ -293,7 +309,7 @@ func check_near():
 
 func action_hint():
 	if focus!=null:
-		return [l("Запалити жаровню","Light brazier"),l("Відкрити шлюз","Open sluice"),l("Замкнути печатку","Bind seal")][world.index-4]
+		return l("Запалити жаровню","Light brazier")
 	if nearby=="": return ""
 	match world.table[nearby].kind:
 		"switch","align": return world.depths.hint(self,nearby)
@@ -316,6 +332,7 @@ func destination(id):
 	return 2 if world.index==0 else world.index+1
 
 func interact():
+	check_near()
 	if focus!=null and is_instance_valid(boss):
 		boss.trigger(focus)
 		focus=null
@@ -424,7 +441,7 @@ func use_object(id,solved=false):
 			if not rare and loot in [14,15]: loot=5
 			if bag.count(loot)>0 and loot>5: loot=5
 			if bag.full(loot):
-				for option in [2,1,3,4,0]:
+				for option in [2,1,3,4,0,5]:
 					if not bag.full(option):
 						loot=option
 						break
@@ -467,6 +484,8 @@ func seal_count():
 
 func travel(b,id):
 	state="travel"
+	focus=null
+	nearby=""
 	pending_scene=b
 	return_camp=id
 	travel_time=.42
@@ -536,13 +555,7 @@ func die():
 func objective():
 	var b=world.index
 	if is_instance_valid(boss):
-		if boss.arena: return boss.arena.clue()
-		if boss.wind>0.: return l("Замах · ухилися вбік","Windup · dodge sideways")
-		if boss.warning>0.: return boss.warning_text()
-		if is_instance_valid(boss.pulse_ring): return l("Стрибок через хвилю","Jump over the wave")
-		if boss.immune: return world.uniforms[11+opts.lang]
-		if boss.stun>.1 or boss.resting_time>.16: return l("Вікно для удару","Opening · strike now")
-		return l("Атакуй боса","Attack the guardian")
+		return boss.arena.clue()
 	if world.depths!=null:
 		var clue=world.depths.locks.guide(self)
 		if clue!="": return clue
@@ -635,7 +648,6 @@ func _process(dt):
 		menu_clock+=dt
 		cam.position.y=50.3+.046*sin(menu_clock*.57)
 		cam.rotation.y=-.482+.026*sin(menu_clock*.22)
-	if gui: gui.refresh(dt)
 	if soundscape and state!="quit": soundscape.tick(dt)
 	for i in ambient.size():
 		var m=ambient[i]
@@ -644,13 +656,15 @@ func _process(dt):
 		m.rotation.y=now*.61+i
 		m.scale.y=1.16+.69*sin(now*13+i)
 	if state=="travel":
-		travel_time-=dt
-		if travel_time<=0:
+		# Present a fully covered frame before building the destination.
+		if travel_time>0.: travel_time=maxf(0.,travel_time-dt)
+		else:
 			enter(pending_scene,return_camp,true)
 			save()
 	if state=="dead" and not test_running:
 		respawn_in-=dt
 		if respawn_in<=0: enter(bag.camp[0],bag.camp[1])
+	if gui: gui.refresh(dt)
 
 func _physics_process(dt):
 	if state!="run" or test_running: return
@@ -667,6 +681,7 @@ func simulate(dt):
 	target_time-=dt
 	safe_time-=dt
 	fades-=dt
+	if fades<=0.: pending_scene=-1
 	if win_timer>0:
 		win_timer-=dt
 		if win_timer<=0 and gui:
@@ -776,6 +791,56 @@ func trial():
 			player.tick(.016)
 		times.sort()
 		print("PERF ",level," mean fps ",snappedf(1000.*times.size()/times.reduce(func(a,b):return a+b),.1)," p95 ",snappedf(times[117],.1),"ms calls ",Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)," tris ",Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	shutdown()
+
+func final_preview():
+	test_running=true
+	if "world" in args:
+		practice_run(0,false)
+		await get_tree().physics_frame
+		fades=0.
+		hint_time=0.
+		for shot in [["spring",Vector3(0,48.08,202.2),Vector3(-world.flip*3.51,49.25,199.54)],["ford",Vector3(0,46.1,184.),Vector3(-1.26,46.52,180.)],["rift",Vector3(0,28.12,89.1),Vector3(6.,23.,71.)],["sink",Vector3(1.,42.08,147.51),Vector3(0.,42.35,144.)],["arches",Vector3(0.,.16,-25.),Vector3(0.,2.57,-21.)]]:
+			player.position=shot[1]
+			player.cam.look_at(shot[2],U)
+			survey(.016)
+			await snap("pass"+shot[0])
+		shutdown()
+		return
+	for b in [4,5,6]:
+		practice_run(b,true)
+		await get_tree().physics_frame
+		player.position=Vector3(0,.26,-45.)
+		player.shield=500.
+		player.cam.look_at(Vector3(0,[2.,4.92,2.35][b-4],-54),U)
+		simulate(.016)
+		fades=0.
+		hint_time=0.
+		for k in [98,82,160][b-4]:
+			boss.tick(.016)
+		await snap(["passice","passdragon","passnight"][b-4])
+		if b==4:
+			boss.wave()
+			hint_time=0.
+			for k in 149: boss.tick(.016)
+			await snap("passsnow")
+		if b==5:
+			for k in 258: boss.tick(.016)
+			player.position=Vector3(0,.15,-47.4)
+			player.cam.look_at(boss.position+U*3.,U)
+			await snap("passwing")
+			boss.wave()
+			for k in 132: boss.tick(.016)
+			player.cam.look_at(boss.position+U*2.94,U)
+			hint_time=0.
+			await snap("passfang")
+		if b==6:
+			boss.wave()
+			player.position=Vector3(0,.15,-49.5)
+			player.cam.look_at(Vector3(0,2.,-54),U)
+			for k in 183: boss.tick(.016)
+			hint_time=0.
+			await snap("passsplit")
 	shutdown()
 
 func arena_preview():
@@ -941,7 +1006,7 @@ func pictures():
 			player.position=Vector3(0,.19,-45.)
 			player.cam.rotation=Vector3.ZERO
 			simulate(.016)
-			boss.skill(player)
+			boss.tick(.016)
 			fades=0.
 			hint_time=0.
 			await snap("boss"+str(b))

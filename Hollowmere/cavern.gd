@@ -42,6 +42,8 @@ const EXPANDED=6
 const MID=Vector3(0,0,-54)
 const SPAWN=Vector3(0,.13,16)
 
+var stage
+
 func build(b:int, key:int):
 	index=b
 	rng.seed=key+7087*b
@@ -62,11 +64,17 @@ func build(b:int, key:int):
 	else:
 		depths=preload("res://expedition.gd").new()
 		depths.configure(self)
+	depths.prepare_stone()
 	shell()
 	architecture()
 	depths.build()
 	if index==0: landmarks()
-	dress()
+	if b<5: dress()
+	if b>=4:
+		stage=[preload("res://winter.gd"),preload("res://caldera.gd"),preload("res://eclipse.gd")][b-4].new()
+		add_child(stage)
+		stage.w=self
+		stage.build()
 	vegetation()
 	dust()
 	finish()
@@ -126,7 +134,8 @@ func shell():
 			if not prev.is_empty() and i>0:
 				var col=floor_tint.lerp(rock,.27+rng.randf_range(-.055,.08))
 				if absf(x)<2.6 and z> -38: col=col.lerp(sun,.097)
-				quad(prev[i-1],row[i-1],q,prev[i],col)
+				if index<5 or z> -41 or z<=-64:
+					quad(prev[i-1],row[i-1],q,prev[i],col)
 		for j in 2:
 			var s=j*2-1
 			var p=row[j*30]
@@ -153,7 +162,7 @@ func shell():
 		tri(start,sides[j][5],crown[1],rock)
 	quad(sides[0][0]+U*4.58,sides[1][0]+U*4.58,sides[1][0]+U*17.,sides[0][0]+U*17.,rock)
 	box(Vector3(0,7,-70),Vector3(24,18,1),rock)
-	finish(0,true)
+	finish(0,true,1.,depths.stone)
 	for i in range(-69,-19,3):
 		for s in [-1,1]:
 			var p=pos(span(i,s),i)
@@ -172,7 +181,7 @@ func shell():
 		for s in [-1,1]:
 			var p=Vector3(span(i,s)*.56+cut*s,15,i)
 			gem(p,Vector3(width(i)*.68+1.,rng.randf_range(2.,4.),4.4),rock,8,.27)
-	finish(0,true)
+	finish(0,true,1.,depths.stone)
 	vertex_tint=Callable()
 
 func add_light(p,col,r,e,fire=false):
@@ -204,20 +213,33 @@ func arch(p:Vector3,r:float,h:float,passage=false):
 		if passage:
 			box(foot+Vector3(side*5,4,0),Vector3(10,11,1.2),rock,0,true)
 			for i in 3: gem(foot+Vector3(side*(2+i*2),3,-.25),Vector3(1.9,6.,1.6),rock.lightened(.04*i),7,.24)
+	# Wedge blocks have the same inside and outside radii on both edges.
+	# Their radial end faces meet exactly, including the reverse approach.
 	var c=p+U*h
 	for i in 15:
-		var a=PI*(i+.5)/15.
-		var d=Vector3(cos(a),sin(a),0)
-		var q=c+r*d
-		bricks(q,Vector3(-d.y,d.x,0)*r*.112,-d*(.59 if i!=7 else .86),Z*.74,col.darkened(.08*(i%3)))
-		if i%2: rod(c+d*(r-.6)+Z*.78,c+d*(r+.47)+Z*.78,.037,.037,ORN)
+		var a=PI*i/15.
+		var b=PI*(i+1)/15.
+		var u=Vector3(cos(a),sin(a),0)
+		var v=Vector3(cos(b),sin(b),0)
+		var tint=col.darkened(.072*(i%3))
+		var x=c+u*(r-.59)
+		var y=c+v*(r-.59)
+		var l=c+u*(r+.59)
+		var t=c+v*(r+.59)
+		var off=Z*.74
+		quad(x-off,y-off,y+off,x+off,tint.darkened(.13))
+		quad(l+off,t+off,t-off,l-off,tint)
+		for s in [-1,1]:
+			quad(x+off*s,l+off*s,t+off*s,y+off*s,tint)
+			if i>0: rod(x+Z*s*.751,l+Z*s*.751,.025,.032,ORN,5)
 	finish(0,true)
 	for s in [-1,1]:
-		var a=p+Vector3(r*s,1.95,.77)
-		rod(a-U*.67,a,.036,.036,GOLD)
-		gem(a+U*.15,Vector3(.14,.3,.15),aura,4)
-	ring(c+U*(r-.37)+Z*.85,.54,.044,GOLD,4)
-	gem(c+U*(r-.37)+Z*.85,Vector3(.13,.27,.12),aura,5)
+		for face in [-1,1]:
+			var a=p+Vector3(r*s,1.95,.79*face)
+			rod(a-U*.67,a,.036,.036,GOLD)
+			gem(a+U*.15,Vector3(.14,.3,.15),aura,4)
+		ring(c+U*(r-.37)+Z*s*.851,.54,.044,GOLD,4)
+		gem(c+U*(r-.37)+Z*s*.851,Vector3(.13,.27,.12),aura,5)
 	finish(1.4)
 
 func camp(p,id):
@@ -326,7 +348,7 @@ func architecture():
 	gate.ring(U*1.89+Z*.26,.96,.05,GOLD,4)
 	gate.ring(U*1.89+Z*.26,.55,.04,aura,4)
 	gate.finish(1.3)
-	if index!=3:
+	if index<3:
 		for s in [-1,1]:
 			for z in [-45,-61]: anchor(pos(s*8.,z)+U*4.6)
 			ruin(pos(s*10.4,-51),2.9)
@@ -543,7 +565,7 @@ func vegetation():
 			var transforms=[]
 			for i in 175:
 				var z=rng.randf_range(-69.+chunk*17.5,-51.5+chunk*17.5)
-				if z> -23.: continue
+				if z> -23. or (index>=5 and z< -40.): continue
 				var x=lerpf(span(z,-1),span(z,1),rng.randf())
 				if abs(x-offset(z))<2.4 or (absf(z+54.)<11 and abs(x)<10): continue
 				if z< -26 and z> -37: continue

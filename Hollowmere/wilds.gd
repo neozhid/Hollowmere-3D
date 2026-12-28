@@ -232,12 +232,16 @@ func build(d,id):
 			d.stream_finish(water)
 			if river!=Vector3.ZERO:
 				var waterfall=river.lerp(ridge,.23)
+				var spray=d.part(m.position)
+				var cascade=ShaderMaterial.new()
+				cascade.shader=preload("res://cascade.gdshader")
 				for j in range(-2,3):
 					var v=(river-ridge).cross(U).normalized()
-					var src=waterfall+U*(top-.6)+v*j*.52
-					var toe=waterfall+U*y+v*j*.6
-					glow.rod(src,toe,.29,.39,a.aura.lerp(a.rock,.48),5)
-					glow.gem(toe,Vector3(1.15,.7,1.12),a.aura,6,.17)
+					var src=waterfall+U*(top+3.84)+v*j*.52
+					var toe=waterfall+U*(y-.14)+v*j*.6
+					spray.rod(src,toe,.29,.39,a.aura.lerp(a.rock,.48),5)
+					glow.gem(toe,Vector3(1.15,.53,1.12),a.aura,6,.17)
+				spray.finish(.92,false,.73,cascade)
 		# Entrance island and earth where the three approach paths join it.
 		for axis in [X,Z,-X,-Z]:
 			var side=axis.cross(U)

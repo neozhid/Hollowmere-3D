@@ -185,7 +185,7 @@ func tick(dt):
 				retract=true
 			elif along>device_span:
 				for m in g.mobs.duplicate():
-					if not is_instance_valid(m) or m.dead or (m.is_boss and m.region==3) or start.distance_to(m.center())>span+m.radius: continue
+					if not is_instance_valid(m) or m.dead or (m.is_boss and m.region in [3,5,6]) or start.distance_to(m.center())>span+m.radius: continue
 					var near=Geometry3D.get_closest_point_to_segment(m.center(),a,b)
 					var u=m.center()+U*clampf(near.y-m.center().y,-m.height*.76,m.height*.84)
 					if near.distance_to(u)<m.radius+.18 and g.clear(start,u):

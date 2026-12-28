@@ -70,7 +70,7 @@ func under_cross(reach,limit):
 	var p=player.cam.global_position
 	var f=player.forward()
 	for m in mobs:
-		if not is_instance_valid(m) or m.dead or (m.is_boss and m.region==3): continue
+		if not is_instance_valid(m) or m.dead or (m.is_boss and m.region in [3,5,6]): continue
 		var d=m.center()-p
 		var r=d.length()
 		if r>reach+m.radius or r<.02: continue
@@ -87,6 +87,7 @@ func device(a,dir,reach,limit,blade=false):
 	var pick=null
 	var score=limit
 	for v in boss.devices:
+		if v.has("tool") and v.tool!=("blade" if blade else "hook"): continue
 		if v.get("passive",false) or (not blade and v.get("broken",false)): continue
 		var d=v.p-a
 		var align=d.normalized().dot(dir)
@@ -124,7 +125,7 @@ func sweep(reach,amount,stagger,back):
 	var aim=player.forward()
 	strike_node(from,aim,reach,.38,"blade",amount)
 	for m in mobs.duplicate():
-		if not is_instance_valid(m) or m.dead or (m.is_boss and m.region==3): continue
+		if not is_instance_valid(m) or m.dead or (m.is_boss and m.region in [3,5,6]): continue
 		var q=m.center()-from
 		var dot=q.normalized().dot(aim)
 		if q.length()>reach+m.radius or (dot<.45 and q.length()>1.63) or dot<-.05: continue

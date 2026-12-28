@@ -61,6 +61,8 @@ var combo_ttl=0.
 var hanging=false
 var glare=0.
 var jump_cd=0.
+var flee_time=0.
+var flee_lock=0.
 var flinch=0.
 const Beast=preload("res://bestiary.gd")
 const VOICES=["chirp","drip","growl","chirp","knives","fizz","chirp","growl","stone","pick","spell","spores","fizz","spores","drip","clash","wind","growl","stone","fire","fizz","fizz","axe","spell","growl","clash"]
@@ -99,7 +101,8 @@ func init(g,id,p,key):
 
 func spawn(shape,c,p):
 	tint=c
-	body=preload("res://guardians.gd").new() if is_boss else Beast.new()
+	if shape in ["king","dragon","night"]: body=preload("res://sovereigns.gd").new()
+	else: body=preload("res://guardians.gd").new() if is_boss else Beast.new()
 	add_child(body)
 	if is_boss: body.critter(shape,c)
 	else: body.make(kind,c)
@@ -297,6 +300,14 @@ func impact(pl,element):
 	if game.clear(center(),pl.cam.global_position): pl.hurt(dmg,self,element)
 
 func reactions(dt,pl,distance):
+	if kind in [11,12]:
+		flee_lock=maxf(0.,flee_lock-dt)
+		flee_time=maxf(0.,flee_time-dt)
+		# A sundew needs space to spit. The cap retreats after its melee swing.
+		if active and stun<=0. and wind<=0. and flee_lock<=0. and (distance<4.35 if kind==12 else distance<2.64 and cd>.45):
+			flee_time=1.13 if kind==12 else .86
+			flee_lock=2.73
+			resting_time=0.
 	guard_cd=maxf(0.,guard_cd-dt)
 	combo_ttl=maxf(0.,combo_ttl-dt)
 	breakaway=maxf(0.,breakaway-dt)
@@ -317,6 +328,20 @@ func reactions(dt,pl,distance):
 			game.spark(center(),Color("bd8afc"))
 	body.pose(clock,wind/max_wind,block>0.,hanging,glare>.5)
 	body.position.z-=flinch*.96
+
+func escape_direction(threat):
+	var away=position-threat
+	away.y=0.
+	away=away.normalized() if away.length_squared()>.001 else -basis.z
+	# Fan out on a blocked retreat. Do not turn straight into a wall or pit.
+	for a in [.0,.66,-.66,1.23,-1.23,1.64,-1.64]:
+		var dir=away.rotated(U,a*sidestep)
+		var edge=position+dir*1.34
+		if game.world.near_pit(edge) or not game.clear(position+U*.71,edge+U*.71): continue
+		var ground=game.ray(edge+U*.72,edge-U*1.34)
+		if not ground.is_empty() and absf(ground.normal.y)>.54: return dir
+	flee_time=0.
+	return Vector3.ZERO
 
 func taking_turn():
 	for ally in game.mobs:
@@ -385,7 +410,11 @@ func tick(dt):
 		var reach=7. if kind==21 else 12. if mode==1 else 2.15 if species in ["wolf","knight","giant"] else 1.86
 		var toward=last_pos-position
 		toward.y=0
-		if block>0.:
+		if flee_time>0.:
+			posture="retreat"
+			axis=escape_direction(pl.position)
+			speed=pace*1.32*(.53 if chill>0 else 1.)
+		elif block>0.:
 			posture="guard"
 		elif breakaway>0.:
 			posture="evade"

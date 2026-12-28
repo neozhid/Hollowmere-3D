@@ -49,7 +49,7 @@ func build(d):
 		for j in 6:
 			var q=-Z*4.19+U*3.24+X*(j-2.5)*.72
 			m.rod(q,q+U*5.8,.11,.14,BRASS,6)
-	m.finish(0,true)
+	m.finish(0,true,1.,d.stone)
 	a.add_light(base-Z*2.+U*3.7,a.aura,8.,2.2)
 	# Block the full entrance up to the vault during the trial.
 	cover.solid(U*(h+1.99)-Z*.08,Vector3(4.4,4.41,.19))

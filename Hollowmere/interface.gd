@@ -675,8 +675,14 @@ func hud():
 	if bag.elapsed<13. and not fight:
 		var tips=l("%s  Взаємодія    ·    %s  Сумка    ·    %s  Карта    ·    %s  Ривок","%s  Interact    ·    %s  Inventory    ·    %s  Map    ·    %s  Dodge")%[game.controls.label("use"),game.controls.label("pack"),game.controls.label("map"),game.controls.label("dodge")]
 		txt(tips,640,606,16,P,bold,1)
-	if game.fades>0.: rect(0,0,1280,720,Color(INK,game.fades*1.31))
-	if game.state=="travel": rect(0,0,1280,720,Color(INK,1.-game.travel_time/.43))
+	if game.state=="travel" or game.fades>0.:
+		var shade=smoothstep(0.,.4,.42-game.travel_time) if game.state=="travel" else smoothstep(0.,.72,game.fades)
+		rect(0,0,1280,720,Color(INK,shade))
+		if game.pending_scene>=0:
+			var ink=smoothstep(.36,.94,shade)
+			diamond(640,308,16,Color(GOLD,ink),false)
+			diamond(640,308,6,Color(TEAL,ink))
+			txt(DB.biomes[game.pending_scene][lang],640,383,44,Color(P,ink),display,1)
 	if game.state=="dead":
 		rect(0,0,1280,720,Color("190b13da"))
 		txt(l("Вогонь кличе назад","The fire calls you back"),640,340,48,P,display,1)
@@ -811,7 +817,10 @@ func encounter_hud(b):
 		diamond(568+f*144,594,5,c)
 	elif b.region==2 and b.immune:
 		gauge(545,108,190,6,b.arena.charge,TEAL if b.arena.aligned else GOLD)
+	if b.region>=4 and b.arena.meter>0.:
+		gauge(545,108,190,6,clampf(b.arena.meter,0.,1.),b.arena.accent)
 	for a in b.devices:
+		if a.get("hidden",false): continue
 		if pl.cam.is_position_behind(a.p): continue
 		var p=pl.cam.unproject_position(a.p)
 		if p.y<154 or p.y>601 or p.x<26 or p.x>1254: continue

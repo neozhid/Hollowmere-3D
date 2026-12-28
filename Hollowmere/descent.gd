@@ -160,12 +160,15 @@ func part(p):
 	m.dice.seed=rng.randi()
 	return m
 
-func build():
+func prepare_stone():
 	var a=w.get_ref()
 	stone.shader=preload("res://stone.gdshader")
 	stone.set_shader_parameter("mineral",a.floor_tint.lerp(a.rock,.35))
 	stone.set_shader_parameter("bloom",a.flora.lerp(a.aura,.17))
 	stone.set_shader_parameter("damp",[.81,.43,.64,.61,.95,.07,.41][a.index])
+
+func build():
+	var a=w.get_ref()
 	for id in cells:
 		var p=point(id)
 		var c=cells[id]
@@ -196,7 +199,7 @@ func mouth_to_arena():
 		gatehouse.quad(u+U*3.85,U*4.16,U*8,u+U*8,ROCK)
 	gatehouse.box(Vector3(0,5.1,-4.5),Vector3(24.,1.,9.2),ROCK)
 	gatehouse.box(Vector3(0,-.53,-9.),Vector3(23.,1.,.54),ROCK)
-	gatehouse.finish(0,true)
+	gatehouse.finish(0,true,1.,stone)
 	
 func tint(rock):
 	return rock.lightened(rng.randf_range(.005,.086))
@@ -414,25 +417,49 @@ func stream_finish(m):
 	m.finish(0,false,1.,mat)
 
 func stream_x(z):
-	if z>198.: return (z-198.)*2.81
-	return .58*sin((z-180.)*.38)
+	# The spring is on the blind wall, opposite the side passage.
+	if z>198.: return -path_side*5.61*smoothstep(198.,200.,z)
+	return .58*sin((z-180.)*.38)*smoothstep(0.,2.,198.-z)
+
+func sink(parent,where,radius):
+	var pool=parent.at(where)
+	var stones=parent.at(where)
+	var lip=parent.at(where)
+	var prev=Vector3.ZERO
+	for i in 21:
+		var dir=Z.rotated(U,i*PI*.1)
+		var p=dir*radius*(1.+.077*sin(i*PI*.7))
+		if i: pool.floor_tri(Vector3.ZERO,p,prev,Color.WHITE)
+		if absf(dir.z)<.75:
+			stones.gem(p-U*.087,Vector3(.41,.27,.49),ROCK.lightened(.093),6,.23)
+		var f=i/20.
+		var q=Z.rotated(U,f*TAU*1.94)*radius*(.62-.58*f)
+		var t=(i+1)/20.
+		var next=Z.rotated(U,t*TAU*1.94)*radius*(.62-.58*t)
+		lip.rod(q+U*.037,next+U*.037,.018,.032,MINT,4)
+		prev=p
+	stream_finish(pool)
+	stones.gem(Vector3.ZERO,Vector3(radius*.24,.067,radius*.26),DARK,9)
+	stones.finish()
+	lip.finish(1.1)
 
 func river():
-	# Sample the same rise as the walkable bed and spill over the broken crossing.
 	var brook=part(Vector3.ZERO)
 	var bank=part(Vector3.ZERO)
 	var prev=[]
 	for i in 225:
 		var z=200.-i*.25
 		var x=stream_x(z)
-		var width=.83+.17*cos(z*.68)+.45*smoothstep(194.,199.,z)
+		var width=.83+.17*cos(z*.68)+.24*smoothstep(194.,199.,z)
 		var y=(48. if z>198. else elevation(x,z))+.086
-		if absf(z-180.)<2.99: y=45.74
-		var side=Vector3(1,0,-2.81).normalized() if z>198. else X
+		var side=Vector3(1.,0.,(stream_x(z-.1)-stream_x(z+.1))*5.).normalized()
 		var p=Vector3(x,y,z)
+		# At the ford, spill into the pool under both ends of the planks.
+		if absf(z-180.)<3.5:
+			# Keep the channel level under the planks up to the stone lip.
+			p.y=lerpf(45.69,46.086,smoothstep(2.43,2.94,absf(z-180.)))
 		var pair=[p-side*width,p+side*width]
-		if i>0 and absf(z-180.)>2.54:
-			brook.quad(prev[0],prev[1],pair[1],pair[0],Color.WHITE)
+		if i>0 and (z>=182.25 or z<=177.75): brook.floor_quad(prev[0],prev[1],pair[1],pair[0],Color.WHITE)
 		if i%3==0 and absf(z-180.)>3.2:
 			var q=pair[i%2]
 			bank.gem(q-U*.06,Vector3(.18,rand_size(.13,.29),.29),tint(ROCK),6,.26)
@@ -440,23 +467,31 @@ func river():
 		prev=pair
 	stream_finish(brook)
 	bank.finish()
-	fall(bank,Vector3(path_side*18.+2.65,42.,179.),8.)
-	# Lower tributary between the sink, flooded tunnel and cache.
+	sink(bank,Vector3(stream_x(144.),42.09,144.),1.78)
+	# Two descending arms feed the same drain at the bottom of the side route.
+	var x0=path_side*18.
 	var channel=part(Vector3.ZERO)
 	prev=[]
-	for i in 145:
-		var z=198.-i*.25
-		var x=path_side*18.+.54*sin(z*.36)
-		var width=1.1+.22*sin(z*.78)+2.31*exp(-pow((z-180.)/2.3,2))
+	for i in 161:
+		var z=200.-i*.25
+		var x=x0+.42*sin(z*.36)
+		var width=1.+.19*sin(z*.78)+1.46*exp(-pow((z-180.)/2.3,2))
 		var p=Vector3(x,elevation(x,z)+.122,z)
 		var pair=[p-X*width,p+X*width]
-		if i>0: channel.quad(prev[0],prev[1],pair[1],pair[0],Color.WHITE)
+		if i>0: channel.floor_quad(prev[0],prev[1],pair[1],pair[0],Color.WHITE)
 		prev=pair
 	stream_finish(channel)
+	sink(bank,Vector3(x0,42.154,180.),2.5)
+	for s in [-1,1]:
+		var p=Vector3(x0,45. if s==1 else 43.,180.+20.*s)
+		var source=part(p)
+		source.rotation.y=PI*.5*s
+		fall(source,-X*1.01-Z*.86,11.)
+	fall(bank,Vector3(x0+2.43,42.,179.),10.65)
 
 func wading(p):
-	if p.z<144. or p.z>200.: return false
-	if absf(p.x-path_side*18.)<1.23 and p.z>=162.: return true
+	if p.z<142. or p.z>201.5: return false
+	if absf(p.x-path_side*18.)<1.23 and p.z>=160.: return true
 	if absf(p.z-180.)<2.8: return p.y<45.8
 	return absf(p.x-stream_x(p.z))<.95
 
@@ -465,7 +500,7 @@ func ford(m):
 	var edge1=[]
 	for j in 19:
 		var x=-3.5+7.*j/18.
-		var pair=[X*x+Z*(-2.57+.19*sin(j*1.8))-U*.26,X*x+Z*(2.6+.14*cos(j*1.33))-U*.26]
+		var pair=[X*x+Z*(-2.86+.034*sin(j*1.8))-U*.26,X*x+Z*(2.86+.028*cos(j*1.33))-U*.26]
 		if j>0: basin.quad(edge1[0],edge1[1],pair[1],pair[0],Color.WHITE)
 		edge1=pair
 	stream_finish(basin)
@@ -564,7 +599,7 @@ func rift():
 		m.box(lip+U*(h-17.6),Vector3(half*2.,35.,.24),ROCK)
 		m.box(lip+U*(h+26.7),Vector3(half*2.,45.8,.24),ROCK)
 	m.box(U*45.,Vector3(94,2,58),ROCK)
-	m.finish(0,true)
+	m.finish(0,true,1.,stone)
 	for i in 44:
 		var angle=TAU*i/44.
 		var pos=Vector3(cos(angle)*52,0,sin(angle)*37)
@@ -582,9 +617,13 @@ func rift():
 	var falls=ShaderMaterial.new()
 	falls.shader=preload("res://cascade.gdshader")
 	for j in 13:
-		var p=Vector3(9.8+sin(j*.42)*.62,39.,6.2-j*.34)
-		m.rod(p,p-U*53.+X*(2.+sin(j*1.82)),.27,.45,Color("65e7ed"),6)
+		var p=Vector3(9.8+sin(j*.42)*.62,44.63,6.2-j*.34)
+		m.rod(p,p-U*58.78+X*(2.+sin(j*1.82)),.27,.45,Color("65e7ed"),6)
 	m.finish(.81,false,.72,falls)
+	for j in 18:
+		var p=Vector3(11.83+sin(j*1.87)*1.16,-13.94,6.3-j*.248)
+		m.gem(p,Vector3(1.32,.39,.67),MINT,6,.28)
+	m.finish(.81,false,.72)
 	var rng2=RandomNumberGenerator.new()
 	rng2.seed=728
 	for i in 26:
@@ -706,8 +745,10 @@ func fall(m,q,h):
 	for j in 8:
 		var v=Z*(j*.254)
 		var upper=v+X*(.51+.16*cos(j*1.4))+U*h
+		# The feeding crevice joins the roof even in a tall procedural vault.
+		rocks.rod(upper+U*6.5,upper-U*.19,.68,.52,ROCK,6)
 		curtain.rod(upper,v+U*.07,.155,.19,MINT,5)
-		rocks.gem(upper-U*.25,Vector3(1.11,.62,.62),ROCK,6,.28)
+		rocks.gem(upper+X*.66-U*.25,Vector3(.84,.62,.62),ROCK,6,.28)
 		for i in 3:
 			var p=v-X*(i*.27+.04*cos(j))+U*.117
 			foam.gem(p,Vector3(.28,.105-i*.027,.25),Color("b3e7db"),5,.33)
@@ -728,7 +769,9 @@ func embellish(id,m):
 	if style in ["spring","falls","fork","garden","shrine"]:
 		tree(m,X*(r*.61)+Z*(-r*.55),8. if r>7. else 5.2)
 	if style=="spring":
-		fall(m,Vector3(5.78,0,.88),12.7)
+		var source=m.at(Vector3(-path_side*5.54,0.,2.))
+		source.rotation.y=PI if path_side==1 else 0.
+		fall(source,-Z*.88,14.78)
 		river()
 		a.add_light(m.position+Vector3(2,5,-3),Color("ffe8a4"),15.,5.4)
 	if style in ["spring","garden","falls","temple","village","fork"]:
@@ -741,7 +784,10 @@ func embellish(id,m):
 		b.finish(1.,false,.2,ray)
 		a.add_light(m.position+Vector3(0,6,-1),Color("ffdd92"),15.,4.2)
 	if style in ["wet","pool","falls","ford"]:
-		if style=="ford": fall(m,Vector3(-2.82,-.26,-.9),7.6)
+		if style=="ford":
+			var source=m.at(Vector3(-2.69,-.26,.88))
+			source.rotation.y=PI
+			fall(source,Vector3.ZERO,12.35)
 		a.add_light(m.position+Vector3(3,2,-1),MINT,11.,2.68)
 	if style in ["rails","mine","lift","wheel"]:
 		var along=X if E in c.doors else Z

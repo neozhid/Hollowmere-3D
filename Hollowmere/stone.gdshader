@@ -23,6 +23,8 @@ float fleck(vec2 st){
 		mix(grain(p+vec2(0.,1.)),grain(p+vec2(1.)),k.x),k.y);
 }
 void fragment(){
+	// Mirrored tunnel segments share this material. Light the viewing side.
+	if (dot(NORMAL,VIEW)<0.0) { NORMAL=-NORMAL; }
 	vec2 uv=surface.xz+surface.y*vec2(.72,-1.19);
 	float flatness=smoothstep(.48,.93,facing.y);
 	float wash=fleck(uv*.43);

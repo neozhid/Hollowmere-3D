@@ -9,9 +9,9 @@ biomes = [
 ["Павучі катакомби","Silken catacombs","Павучиха","Spider Matriarch","322b48","645979","9155e0","ff8870","9abaff","443b69",[4,5,6,7],"Під час стрибка зачепи тремтячу нитку.","Hook the vibrating silk during her leap."],
 ["Кришталеві печери","Prism caverns","Хранитель кристалу","Crystal keeper","214159","4a8899","52cbde","ff8ccb","9effef","267c9b",[8,9,10],"Поверни призму крюком до сяйної грані.","Hook the prism to face the bright facet."],
 ["Грибні ліси","Fungal forest","Серце грибниці","Mycelial heart","38254b","674e6b","bf51ec","ff9a37","97fd99","693863",[11,12,13,14],"Ліхтар покаже шлях від міхура до серця.","Lantern light reveals the vein to each heart."],
-["Крижане королівство","Kingdom of ice","Льодяний король","Glacial king","385069","91afc6","9dd6ff","ffbf61","b9ffff","719cb8",[15,16,17,18],"Запали жаровні. Тепло руйнує кригу.","Light the braziers to break the frost."],
-["Вогняні надра","Ember depths","Володар горнила","Lord of the forge","39262c","6e4641","e84b1b","ff971e","ffe984","964026",[19,20,21,22],"Відкрий обидва шлюзи, щоб охолодити панцир.","Open both sluices to cool the armour."],
-["Безодня","The abyss","Вартовий безодні","Guardian of the abyss","151631","353257","6331a2","ff75d3","7995ff","181741",[23,24,25],"Досягни високих печатей і зруйнуй викривлення.","Reach the high seals and break the distortions."]
+["Крижане королівство","Kingdom of ice","Льодяний король","Glacial king","385069","91afc6","9dd6ff","ffbf61","b9ffff","719cb8",[15,16,17,18],"У хуртовині шукай сліди й слухай дзвін меча.","Follow footprints and listen for the real blade."],
+["Вогняні надра","Ember depths","Дракон","Dragon","39262c","6e4641","e84b1b","ff971e","ffe984","964026",[19,20,21,22],"З верхнього уступу зачепи крило.","Hook the wing from the high ledge."],
+["Безодня","The abyss","Втілення пітьми","Darkness incarnate","151631","353257","6331a2","ff75d3","7995ff","181741",[23,24,25],"Спалахом притисни тінь до руїни.","Pin the shadow to a ruin with a flash."]
 ]
 weapons = [
 ["Кинджал і крюк","Dagger & hook",14,2.45,0.31,5,"Притягни ворога й завдай двох ударів.","Reel in an enemy and land two quick strikes.","47e7c1","Лезо течії","Tide blade","Ікло ночі","Night fang"]
@@ -29,7 +29,7 @@ creatures = [
 ["Летючий уламок","Winged shard",31,3.9,9,"shard","fa89cb",1],
 ["Енергетичний дух","Wisp",35,3,10,"ghost","8ffbea",1],
 ["Грибник","Agaric",54,3,11,"mush","d88362",0],
-["Росичка","Sundew",43,0.2,12,"plant","e39aff",1],
+["Росичка","Sundew",43,3.45,12,"plant","e39aff",1],
 ["Споровий паразит","Sporeling",28,4.1,13,"bug","e6bb53",0],
 ["Медуза","Spore jelly",40,2.5,9,"jelly","a5f685",1],
 ["Крижаний лицар","Ice knight",68,3,14,"knight","c1e4fb",0],

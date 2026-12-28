@@ -295,9 +295,14 @@ func move(dt):
 		if bank!=null: last_bank=bank
 		elif not game.world.depths.on_bridge(position) and id in game.world.depths.cells and position.distance_to(game.world.depths.point(id))<2.25: last_bank=position+U*.24
 	if global_position.y< -3.2 or game.world.near_pit(position):
-		hurt(30,null,"fall",true)
+		var rift=game.world.index>=5 and global_position.z< -38.
+		hurt(18 if rift else 30,null,"fall",true)
 		if hp>0:
-			global_position=last_bank
+			global_position=Vector3(0,.45,-50.6) if rift else last_bank
+			if rift:
+				shield=maxf(shield,1.5)
+				air_hook=false
+				travel_cd=0.
 			dash=0.
 			grapple=0.
 			if cable.active: cable.reel()
@@ -388,9 +393,9 @@ func light_pulse():
 			m.hanging=false
 			m.wind=0.
 			m.cd=maxf(m.cd,.55)
-		elif m.region not in [1,2,3]: m.illuminate()
+		elif m.region not in [1,2,3,6]: m.illuminate()
 		game.spark(m.center(),Color("ffdb7f"))
-	if is_instance_valid(game.boss) and game.boss.region in [1,2,3]:
+	if is_instance_valid(game.boss) and game.boss.region in [1,2,3,6]:
 		game.boss.illuminate()
 	if game.world.depths!=null:
 		if not game.world.depths.locks.hit(game,cam.global_position,forward(),6.4,"flash") and game.world.index>0:

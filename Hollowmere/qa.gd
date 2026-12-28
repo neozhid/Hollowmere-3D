@@ -15,6 +15,26 @@ func frame():
 
 func run(game):
 	g=game
+	if "world" in g.args:
+		await examine_world()
+		print("QA TOTAL ",tests," FAILED ",fails)
+		g.shutdown(0 if fails==0 else 1)
+		return
+	if "finale" in g.args:
+		for id in [4,5,6]:
+			g.practice_run(id,true)
+			await frame()
+			g.player.position=Vector3(0,.23,-44.)
+			g.player.shield=500.
+			g.simulate(.016)
+			var m=g.boss
+			await last_battle(m)
+			check(m.dead and g.access("next"),"end of fight "+str(id))
+			g.win_timer=0.
+			print("FINALE ",id," ",m.hp)
+		print("QA TOTAL ",tests," FAILED ",fails)
+		g.shutdown(0 if fails==0 else 1)
+		return
 	g.new_game(3,1,7296)
 	var pl=g.player
 	for i in 8:
@@ -67,6 +87,7 @@ func run(game):
 	await menus()
 	await campaign()
 	await trials_and_creatures()
+	await examine_world()
 	for order in [[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]:
 		g.practice_run(3,true)
 		await frame()
@@ -158,16 +179,39 @@ func transfer():
 	check(old.read_slot(2).camp[0]==3 and old.read_slot(2).stacks[0][1]==4,"earlier slot preserved")
 	DirAccess.remove_absolute(later.filename(2))
 
+func take_portal(id,destination):
+	var portal=g.world.table[id]
+	g.player.position=portal.pos+Vector3.BACK*2.82+U*.12
+	g.player.cam.look_at(portal.pos+U*1.82,U)
+	g.check_near()
+	check(g.nearby==id,"portal in reach "+g.key_for(id))
+	g.interact()
+	if destination==7:
+		check(g.endgame and g.gui.current=="ending","final portal reaches ending")
+		return
+	check(g.state=="travel" and g.pending_scene==destination,"destination "+str(destination))
+	for k in 40:
+		if g.state!="travel": break
+		await frame()
+	check(g.state=="run" and g.world.index==destination and g.bag.camp[0]==destination,"transfer "+str(destination))
+
 func campaign():
 	g.new_game(0,2,526)
-	for b in [1,0,2,3,4,5,6]:
+	for b in [0,1,0,2,3,4,5,6]:
 		if b>g.World.EXPANDED: continue
-		g.enter(b,"home")
 		await frame()
+		if b!=g.world.index:
+			check(false,"campaign interrupted before "+str(b))
+			return
 		check(g.world.topology_ok,"connected "+str(b))
 		var d=g.world.depths
 		for stage in 2:
 			var lock=d.locks.stages[stage]
+			if b==0 and 1 in g.bag.abilities:
+				check(lock.open and g.bag.camp==[0,"haven"],"back at the grotto hearth "+lock.key)
+				for panel in lock.panels:
+					check(panel.hull.collision_layer==0 and not panel.mesh.visible,"return passage remains open "+lock.key)
+				continue
 			check(not lock.panels.is_empty() and not lock.open,"closed tier on entry "+lock.key)
 			for id in d.cells:
 				if id.y!=d.CUTS[stage] or d.N not in d.cells[id].doors: continue
@@ -177,7 +221,14 @@ func campaign():
 					var p=panel.p+Vector3(x,1.51,0.)
 					var hit=g.ray(p+Vector3.BACK,p+Vector3.FORWARD)
 					check(hit.get("collider")==panel.hull,"closed door collision "+lock.key)
-		if b==0: trials()
+		if b==0:
+			if 1 not in g.bag.abilities:
+				for lock in d.locks.stages:
+					for key in lock.order:
+						d.locks.activate(g,lock,key,lock.panels[0].p)
+						if lock.open: break
+					check(lock.open,"grotto tier "+lock.key)
+				trials()
 		else:
 			for id in d.cells:
 				var foot=d.point(id)
@@ -262,6 +313,9 @@ func campaign():
 		g.use_object("east")
 		await frame()
 		check(g.seal_count()==2 and not is_instance_valid(g.world.gate),"both seals "+str(b))
+		if b==0 and 1 not in g.bag.abilities:
+			await take_portal("crypt",1)
+			continue
 		var pl=g.player
 		pl.lamp.visible=false
 		pl.position=Vector3(0,.23,-44.)
@@ -271,50 +325,10 @@ func campaign():
 		check(is_instance_valid(g.boss),"boss spawn "+str(b))
 		if not is_instance_valid(g.boss): continue
 		var m=g.boss
-		if b==3: await colony(m,[0,1,2])
-		for stage in (0 if b==3 else m.phase_cap):
-			if b<3:
-				ritual(m)
-				continue
-			for j in 209:
-				g.simulate(1./60.)
-				if j%14==0: await frame()
-			check(m.immune and not m.devices.is_empty(),"shield "+str(b))
-			if b>=4:
-				if m.warning>0: m.finish_cast(pl)
-				var expected=["shards","vents","pull"][b-4]
-				m.volley=1
-				m.skill(pl)
-				check(m.warning>.72 and m.motif==expected and is_instance_valid(m.warning_mesh),"second attack telegraphed "+expected)
-				m.finish_cast(pl)
-				check(m.warning==0. and m.warning_mesh==null,"cast releases telegraph")
-				if b==6:
-					pl.position=Vector3(0,.12,-49.)
-					m.trigger(m.devices[0])
-					check(m.devices.size()==(3 if stage==2 else 2),"ground cannot bypass high seals")
-			var before=m.phase
-			for a in m.devices.duplicate():
-				pl.position=a.p+Vector3(0,0,1.4)
-				m.trigger(a)
-				for j in 4:
-					if a in m.devices: m.trigger(a)
-			check(not m.immune,"exposed "+str(b))
-			if b==5:
-				for plate in m.forge_shell: check(not plate.visible,"cooled armour released")
-			if b==4: check(m.anchors.size()==2,"two warm braziers")
-			pl.position=Vector3(0,.18,-51.)
-			for j in 92:
-				if m.dead or m.phase!=before: break
-				g.simulate(1./60.)
-				if j%16==0: await frame()
-			for j in 24:
-				if m.dead or m.phase!=before: break
-				pl.position=m.position+Vector3(0,0,2.17)
-				pl.cam.look_at(m.center(),U)
-				pl.stamina=100.
-				pl.recovery=0.
-				pl.attack()
-			check(m.dead or m.phase>before,"phase advancement "+str(b))
+		if b<3:
+			for stage in m.phase_cap: ritual(m)
+		elif b==3: await colony(m,[0,1,2])
+		else: await last_battle(m)
 		check(b in g.bag.boss_marks and m.dead and g.access("next"),"victory "+str(b))
 		print("BOSS ",b," phase ",m.phase," hp ",m.hp)
 		g.win_timer=0.
@@ -322,13 +336,7 @@ func campaign():
 		check(g.save(),"save after victory")
 		var saved=g.bag.read_slot(2)
 		check(b in saved.boss_marks,"saved guardian")
-		g.use_object("next")
-		var next_id=0 if b==1 else 2 if b==0 else b+1
-		if next_id==7:
-			check(g.endgame and g.gui.current=="ending","final portal reaches ending")
-		else:
-			check(g.state=="travel" and g.pending_scene==next_id,"next campaign portal "+str(b))
-			g.state="run"
+		await take_portal("next",0 if b==1 else 2 if b==0 else b+1)
 	for i in range(1,g.World.EXPANDED+1):
 		g.practice_run(i,true)
 		await frame()
@@ -744,3 +752,170 @@ func colony(m,order):
 		check(not h.alive,"cut heart "+str(id))
 		if h.alive: return
 	check(m.dead and a.living==0,"all hearts cut")
+
+func wait_for(m,mode,n=900):
+	for k in n:
+		if m.arena.mode==mode: return true
+		m.tick(1./60.)
+	check(false,"timeout "+mode+" at "+m.arena.mode)
+	return false
+
+func fly_to(ring,landing):
+	var pl=g.player
+	pl.velocity=Vector3.ZERO
+	hit_hook(ring)
+	check(pl.grapple>0.,"hook latches "+str(ring)+" at "+str(pl.position))
+	for k in 90:
+		pl.move(1./60.)
+		if pl.cable.active: pl.cable.tick(1./60.)
+		if k%15==0: await frame()
+	check(pl.is_on_floor() and pl.position.distance_to(landing)<.43,"safe landing "+str(pl.position)+" expected "+str(landing))
+
+func reveal(m):
+	var pl=g.player
+	pl.lamp.visible=true
+	pl.mp=100.
+	slash_at(m.arena.edge)
+	check(m.arena.mode=="mark" and not m.immune,"lantern pins the outline "+str(m.arena.current))
+	pl.lamp.visible=false
+
+func last_battle(m):
+	var pl=g.player
+	var a=m.arena
+	pl.lamp.visible=false
+	var center=m.CENTER
+	if m.region==4:
+		pl.position=a.stoves[0].p+Vector3(0,-1.1,1.)
+		a.frost=.91
+		g.check_near()
+		g.interact()
+		for k in 90: m.tick(1./60.)
+		check(a.stoves[0].time>0. and a.frost<.3,"fire warms player")
+		check(a.mode=="wind","king delays sword")
+		var q=a.target
+		pl.position=center
+		for k in 90: m.tick(1./60.)
+		check(a.target==q and a.footprint>0,"lunge stays locked and leaves tracks")
+		for phase in [1,2]:
+			if phase==2:
+				check(a.copies.size()==2 and a.snow[0].visible,"two snow doubles")
+				if a.copies.is_empty(): return
+				var hp=m.hp
+				var c=a.copies[0]
+				pl.position=c.m.position+Vector3.BACK*1.9
+				slash_at(c.p)
+				check(c.delay>0 and m.hp==hp,"decoy dissolves")
+			for k in 24:
+				if m.dead or m.phase!=phase: break
+				pl.position=m.position+Vector3.BACK*1.88
+				slash_at(m.center())
+		return
+	m.damage(m.top)
+	check(m.hp==m.top,"direct damage cannot bypass "+str(m.region))
+	check(g.ray(center+Vector3(5.9,1,5.8),center+Vector3(5.9,-3,5.8)).is_empty(),"gap is open")
+	if m.region==5:
+		check(not g.clear(center+Vector3(3.24,1.,.4),center+Vector3(3.24,1.,4.7)),"solid basalt")
+		if not wait_for(m,"bank"): return
+		check(not m.trigger(m.devices[0],"hook"),"wing needs ledge")
+		pl.position=center+Vector3(0,.075,6.3)
+		await fly_to(a.shelves[1].hook.global_position,a.shelves[1].p)
+		hit_hook(m.devices[1].p)
+		check(m.phase==2 and m.body.torn==2,"catch moving wing")
+		if m.phase!=2: return
+		pl.position=center+Vector3(0,.08,4.)
+		for step in ["rake","bite","tail","draw","blast","open"]:
+			if not wait_for(m,step): return
+		check(not a.covers[2].visible and a.covers[0].visible,"tail breaks one bank")
+		pl.position=m.devices[0].p+m.basis.z*1.52
+		pl.position.y=.03
+		for k in 15:
+			if m.dead: break
+			slash_at(m.devices[0].p)
+		return
+	pl.position=center
+	m.tick(.016)
+	reveal(m)
+	for k in 650: m.tick(1./60.)
+	check(m.immune and m.devices.is_empty(),"trace fades and can be pinned again")
+	reveal(m)
+	for k in 3:
+		if m.devices.is_empty(): return
+		slash_at(m.devices[0].p)
+	if not wait_for(m,"roam"): return
+	await frame()
+	check(a.rocks[2].position.y>3. and m.phase==2,"ruins move on separate planes")
+	for i in [1,2]:
+		var point=a.hooks[i-1][0].global_position
+		await fly_to(point,point-U*2.82)
+		m.tick(.016)
+		reveal(m)
+		if m.devices.is_empty(): return
+		slash_at(m.devices[0].p)
+		check(a.cut[i],"cut rune "+str(i))
+		var home=a.hooks[2][0].global_position
+		await fly_to(home,home-U*2.91)
+	if not wait_for(m,"lure"): return
+	check(a.extinguished==4 and a.ray.visible,"last ray")
+	pl.position=center
+	if not wait_for(m,"own"): return
+	pl.position=center+Vector3.BACK*3.
+	m.tick(.016)
+	check(m.immune and m.devices.is_empty(),"leave the ray to reset possession")
+	pl.position=center
+	if not wait_for(m,"own"): return
+	slash_at(m.devices[0].p)
+	check(m.dead,"cut possessed shadow")
+
+func examine_world():
+	var count=0
+	for id in 7:
+		g.practice_run(id,false)
+		await frame()
+		var pl=g.player
+		var w=g.world
+		var d=w.depths
+		if id==3:
+			# A ranged sundew must put distance between itself and a nearby player.
+			pl.position=Vector3(0,.06,-50.)
+			var mob=g.spawn(12,pl.position+Vector3.FORWARD*2.61,"flight")
+			mob.active=true
+			mob.alert=6.
+			mob.asleep=false
+			var dist=pl.position.distance_to(mob.position)
+			for k in 54:
+				if k%10==0: await frame()
+				mob.tick(1./60.)
+			check(pl.position.distance_to(mob.position)>dist+1.8,"sundew escapes instead of pivoting")
+		if id==0:
+			for z in [198.,173.,151.]:
+				var x=d.stream_x(z)
+				check(d.wading(Vector3(x,d.elevation(x,z),z)),"river bed "+str(z))
+		g.use_object("crack",true)
+		await frame()
+		for name1 in w.table:
+			var record=w.table[name1]
+			if record.kind!="chest": continue
+			g.bag.take(5,g.bag.count(5))
+			var p=record.pos
+			var reached=false
+			for j in 12:
+				var start=p+Vector3.BACK.rotated(U,j*TAU/12.)*1.25
+				var hit=g.ray(start+U*.68,start-U*.55)
+				if hit.is_empty() or absf(hit.normal.y)<.64: continue
+				if not g.clear(hit.position+U*.16,hit.position+U*1.8): continue
+				pl.position=hit.position+U*.046
+				pl.cam.look_at(p+U*.83,U)
+				g.check_near()
+				if g.nearby!=name1: continue
+				g.interact()
+				reached=not g.access(name1) and g.key_for(name1) in g.bag.opened
+				if reached: break
+			check(reached,"chest "+str(id)+"/"+name1+" at "+str(p))
+			count+=1
+		if id>=5:
+			pl.hp=100.
+			pl.position=Vector3(5.9,-3.66,-48.2)
+			pl.velocity=Vector3.DOWN
+			pl.move(1./60.)
+			check(pl.hp==82. and pl.position.z< -49. and pl.position.y>0.,"arena recovery "+str(id))
+	print("CHESTS tested ",count)

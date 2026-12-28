@@ -170,7 +170,7 @@ func embellish(id,m):
 	if style=="bridge":
 		shaft(m,caps,id)
 		return
-	if style=="sanctum" and id!=secret_id:
+	if style=="sanctum" and id not in [secret_id,relic_room]:
 		a.arch(m.position-Z*3.2,2.34,3.12)
 	if not dark(m.position):
 		a.add_light(m.position+U*3.76,a.aura if style!="trial" else a.sun,r*2.,2.91)
@@ -270,7 +270,7 @@ func quests():
 	var ledge=point(relic_room)
 	for face in [E,W,N,S]:
 		if face not in cells[relic_room].doors:
-			ledge+=axis(face)*4.21
+			ledge+=axis(face)*3.93
 			break
 	if ledge==point(relic_room): ledge+=(X+Z)*3.37
 	var rise=3.46 if chapter==3 else 1.88
@@ -297,7 +297,7 @@ func quests():
 	arena(a)
 
 func arena(a):
-	if chapter==3: return # Live walls, ribs and platforms belong to the encounter.
+	if chapter>=3: return
 	var m=part(a.MID)
 	var lights=part(a.MID)
 	for j in 8:
@@ -313,28 +313,6 @@ func arena(a):
 				m.rod(v-U,v+U*5.3,.93,.49,a.flora,6)
 				lights.rod(v+U*5.3,v*.86+U*7.,.5,.02,a.aura,6)
 				lights.ring(v+U*4.32,1.13,.055,a.sun,6)
-			4:
-				var peak=v+U*(6.1 if j%2 else 8.4)
-				m.rod(v-U,peak,.78,.44,a.flora,5)
-				m.rod(peak,peak*.81+U*3.,.44,.015,Color("d4efff"),5)
-				lights.rod(peak,peak.rotated(U,PI*.25),.066,.09,a.aura,6)
-				lights.ring(v+U*1.2,.95,.052,a.aura,6,true)
-			5:
-				for s in [-1,1]:
-					var col=v+d.cross(U)*s*.9
-					m.rod(col,col+U*6.,.55,.46,a.rock,6)
-					m.rod(col+U*5.3,col+U*5.7,.71,.71,BRASS)
-				m.rod(v+U*5.+d.cross(U),v+U*5.-d.cross(U),.34,.34,BRASS)
-				lights.rod(v+U*.12,v+U*4.95,.52,.29,a.flora,6)
-				lights.rod(v*.93+U*.05,v.rotated(U,PI*.25)*.93+U*.05,.061,.057,a.sun,5)
-			6:
-				var star=v+U*(4.2 if j%2 else 6.9)
-				m.gem(star,Vector3(1.03,2.31,1.03),a.flora.darkened(.38),5)
-				lights.ring(star,1.44,.054,a.sun,9,true)
-				lights.rod(star,star.rotated(U,PI*.25),.029,.029,a.aura,5)
-				lights.gem(v+U*1.2,Vector3(.14,.38,.14),a.aura)
-	if chapter==6:
-		for i in 3: lights.ring(U*(9.3+i*.48),3.1+i*1.3,.065,a.aura,16,true)
 	m.finish()
 	lights.finish(1.3)
 
