@@ -80,12 +80,12 @@ func room_shape(id):
 		var door=p-Vector2(0,8.85*map_scale())
 		if game.seal_count()<2: stroke(door-Vector2(11,0),door+Vector2(11,0),BLOOD,4)
 
-func old_area():
+func arena_area():
 	var prev=[]
-	for i in range(-69,21 if w.depths==null else -8):
+	for i in range(-69,-8):
 		var row=[]
 		for s in [-1,1]:
-			var x=w.span(i,s) if i<=-18 or w.depths==null else 2.34
+			var x=w.span(i,s) if i<=-18 else 2.34
 			row.append(chart(Vector3(x,0,i)))
 		if explored(Vector3(0,0,i)) and not prev.is_empty():
 			draw_colored_polygon(PackedVector2Array([prev[0],row[0],row[1],prev[1]]),Color("294643"))
@@ -93,10 +93,6 @@ func old_area():
 		prev=row
 	for q in w.cover:
 		if explored(q): draw_circle(chart(q),4,FAINT)
-	if w.depths==null and explored(Vector3(0,0,8)):
-		for s in [-1,1]:
-			stroke(chart(Vector3(2*s,0,8)),chart(Vector3(10*s,0,8)),Color("32788c"),18)
-		stroke(chart(Vector3(0,0,4)),chart(Vector3(0,0,12)),GOLD,5)
 	if explored(Vector3(0,0,-54)) and w.index not in bag.boss_marks:
 		var q=chart(Vector3(0,0,-54))
 		sigil(q.x,q.y,15,BLOOD)
@@ -138,7 +134,7 @@ func map_page():
 			if w.depths.layer(id)==deck and not foggy(id): room_path(id)
 		for id in w.depths.cells:
 			if w.depths.layer(id)==deck and not foggy(id): room_shape(id)
-	if w.depths==null or deck==2: old_area()
+	if deck==2: arena_area()
 	for k in w.table:
 		var pos=w.table[k].pos
 		if w.depths!=null and w.depths.zone(pos)!=deck: continue

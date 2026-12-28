@@ -4,6 +4,7 @@ const Lore=preload("res://lore.gd")
 
 func refresh(dt):
 	t+=dt
+	if current=="runes": puzzle.tick(dt)
 	fade=minf(1.,fade+dt*5.)
 	if game.player:
 		pl=game.player
@@ -31,7 +32,7 @@ func page(name1):
 		data=[]
 		for i in range(1,4): data.append(bag.read_slot(i))
 	if current=="map": deck=map_floor()
-	if current=="runes": puzzle.reset(bag.seed_value+w.index*371)
+	if current=="runes": puzzle.reset(bag.seed_value,w.index)
 	if current=="inventory":
 		inv_page=0
 		category=0
@@ -166,6 +167,7 @@ func activate(k):
 	match op:
 		"back": back()
 		"deck": deck=clampi(i,0,2)
+		"retry": puzzle.reset(puzzle.seed_id,w.index)
 		"tile":
 			puzzle.spin(i)
 			if puzzle.won:
@@ -590,14 +592,11 @@ func hud():
 	if fight:
 		var b=game.boss
 		txt(b.title(),640,42,22,P,display,1)
-		gauge(406,54,468,13,b.hp/b.top,Color("bd5372"))
+		if b.region!=3: gauge(406,54,468,13,b.hp/b.top,Color("bd5372"))
 		var panel_w=clampf(bold.get_string_size(game.objective(),HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+52.,238.,634.)
 		rect(640-panel_w*.5,71,panel_w,28,Color(.026,.038,.065,.78))
 		txt(("◇ " if b.immune else "")+game.objective(),640,91,16,GOLD if b.immune else TEAL,bold,1,610)
-		for a in b.devices:
-			if not pl.cam.is_position_behind(a.p):
-				var p=pl.cam.unproject_position(a.p)
-				if p.y>110 and p.y<602: diamond(p.x,p.y-41,6,GOLD,false)
+		encounter_hud(b)
 	else:
 		txt(w.uniforms[lang],1238,47,22,P,display,2)
 		txt(game.objective(),1238,75,16,GOLD,bold,2,479)
@@ -616,7 +615,6 @@ func hud():
 		if pl.hitmark>0.:
 			var a=d.rotated(.785)
 			stroke(mid+a*10,mid+a*19,GOLD,2.9)
-	if pl.charge>.04: draw_arc(mid,20,-PI*.5,-PI*.5+TAU*pl.charge,38,GOLD,2.5,true)
 	if game.target_time>0. and is_instance_valid(game.target) and not game.target.is_boss:
 		var m=game.target
 		txt(m.title(),640,421,16,P,bold,1)
@@ -639,7 +637,7 @@ func hud():
 		diamond(656-w1*.5,147,3.5)
 		diamond(624+w1*.5,147,3.5)
 		txt(h,640,153,18,P,ui_font,1,w1-52)
-	if danger or fight or pl.draw or bag.elapsed<18. or game.hint_time>0:
+	if danger or fight or bag.elapsed<18. or game.hint_time>0:
 		for i in 5:
 			var x=512+i*64
 			rect(x-27,633,54,54,HALF,Color(GOLD,.53))
@@ -664,7 +662,7 @@ func hud():
 		txt("×1.67" if pl.link_stage==1 else "×2.15",640,324,15,GOLD,bold,1)
 	txt(game.controls.label("lamp"),83,660,15,GOLD,bold)
 	var sx=121
-	for it in [["dodge",pl.dodge_cd,true],["guard",pl.travel_cd if pl.hook_hint==2 else pl.hook_cd,true],["grapple",pl.travel_cd,2 in bag.abilities or pl.travel_cd>0.],["slow",pl.spell,3 in bag.abilities],["absorb",pl.absorb_cd,5 in bag.abilities]]:
+	for it in [["dodge",pl.dodge_cd,true],["guard",pl.travel_cd if pl.hook_hint==2 else pl.hook_cd,true],["slow",pl.spell,3 in bag.abilities],["absorb",pl.absorb_cd,5 in bag.abilities]]:
 		if not it[2]: continue
 		var name1=game.controls.label(it[0])
 		txt(name1,sx,661,15,TEAL if it[1]<=0 else DIM,bold,0,41)
@@ -684,27 +682,145 @@ func hud():
 		txt(l("Вогонь кличе назад","The fire calls you back"),640,340,48,P,display,1)
 		txt(l("Зброю та здібності збережено","Your weapons and abilities remain"),640,402,20,GOLD,ui_font,1)
 
+func vault_point(i):
+	var center=Vector2(385,393)
+	if puzzle.kind==6:
+		if i==8: return center
+		return center+Vector2.UP.rotated(i*PI*.25)*207.
+	var unit=420./puzzle.side
+	return center+(Vector2(puzzle.coord(i))-Vector2.ONE*(puzzle.side-1)*.5)*unit
+
 func rune_page():
-	heading(l("Світло в камені","Light in the stone"),w.uniforms[lang])
-	var start=Vector2(289,254)
-	var step=140
-	stroke(start-Vector2(151,0),start-Vector2(64,0),GOLD,4.)
-	diamond(132,254,11,GOLD)
-	stroke(Vector2(634,534),Vector2(704,534),w.aura,4.)
-	diamond(711,534,11,w.aura,false)
-	for j in 9:
-		var p=start+Vector2(j%3,int(j/3))*step
-		var h=hit(p.x-65,p.y-65,130,130,"tile/"+str(j))
-		var c=GOLD if j in puzzle.illuminated else DIM
-		rect(p.x-65,p.y-65,130,130,Color("1f363c") if h else DUSK,c if h else FAINT)
-		for k in puzzle.ends(j):
-			var q=p+Vector2(puzzle.STEPS[k])*69.
-			stroke(p,q,Color(c,.16),13.)
-			stroke(p,q,c,3.)
-		diamond(p.x,p.y,16,INK)
-		diamond(p.x,p.y,15,c,false)
-		diamond(p.x,p.y,7,c)
-	sigil(942,262,47,w.aura)
-	spaced(l("ЗАМОК СХОВКУ","VAULT SEAL"),790,382,15,GOLD,3)
-	prose(l("Обертай плитки мишею. Проведи золотий промінь через усі дев’ять вузлів до блакитного кристала.","Rotate tiles with the mouse. Guide the golden beam through all nine nodes to the blue crystal."),790,428,355,21,P,ui_font,32)
-	txt(str(puzzle.illuminated.size())+" / 9",790,577,29,TEAL,display)
+	var mode=puzzle.kind
+	var unit=420./puzzle.side
+	var r=unit*.46
+	var accent=w.aura.lightened(.21)
+	heading(puzzle.NAMES[mode][lang],w.uniforms[lang])
+	if mode in [0,2]:
+		for is_start in [true,false]:
+			var d=Vector2(puzzle.STEP[puzzle.incoming if is_start else puzzle.outgoing])
+			var p=vault_point(puzzle.start if is_start else puzzle.target)
+			var c=GOLD if is_start else TEAL
+			stroke(p+d*r,p+d*(r+29),c,4.)
+			diamond(p.x+d.x*(r+35),p.y+d.y*(r+35),11,c,is_start)
+	elif mode==6:
+		ring(vault_point(8),230,Color(accent,.18))
+		for j in puzzle.links.size():
+			var pair=puzzle.links[j]
+			var used=j in puzzle.path
+			stroke(vault_point(pair[0]),vault_point(pair[1]),GOLD if used else FAINT,4 if used else 2)
+	for i in puzzle.cells.size():
+		var p=vault_point(i)
+		var v=puzzle.cells[i]
+		var size1=29. if mode==6 else r
+		var hot=hit(p.x-size1,p.y-size1,size1*2.,size1*2.,"tile/"+str(i))
+		var c=GOLD if i in puzzle.path else DIM
+		if mode!=6: rect(p.x-r,p.y-r,2*r,2*r,Color(accent,.11) if hot else DUSK,accent if hot else FAINT)
+		match mode:
+			0:
+				for k in puzzle.ends(i):
+					var q=p+Vector2(puzzle.STEP[k])*unit*.5
+					stroke(p,q,Color(c,.16),13.)
+					stroke(p,q,c,3.)
+				diamond(p.x,p.y,16,INK)
+				diamond(p.x,p.y,15,c,false)
+				diamond(p.x,p.y,7,c)
+			1:
+				if i==4: sigil(p.x,p.y,33,accent)
+				elif i in puzzle.marked or i in puzzle.path:
+					var color=GOLD if i in puzzle.path else accent
+					for k in v+2:
+						var a=Vector2.UP.rotated(TAU*k/(v+2))
+						stroke(p+a*34,p+a.rotated(TAU/(v+2))*34,color,3.)
+					diamond(p.x,p.y,6,color)
+				else:
+					for j in 5:
+						var y=(j-2)*14.
+						var dx=26.-absf(y)*.46
+						stroke(p+Vector2(-dx,y-6),p+Vector2(dx,y+6),DIM,3)
+					diamond(p.x,p.y,42,FAINT,false)
+			2:
+				if v:
+					var d=Vector2(1,1 if v==1 else -1)*29.
+					stroke(p-d,p+d,accent,6)
+					for k in [-1,1]: diamond(p.x+d.x*k,p.y+d.y*k,6,WHITE)
+				elif i in puzzle.goals: diamond(p.x,p.y,20,c,i in puzzle.path)
+			3:
+				var col=accent if v else FAINT
+				if v: draw_circle(p,44.,Color(col,.12))
+				draw_arc(p,27.,PI,TAU,22,col,4.,true)
+				stroke(p-Vector2(27,0),p+Vector2(27,0),col,3.)
+				for s in [-1,1]: stroke(p+Vector2(s*5,0),p+Vector2(s*11,25),col,3.)
+				diamond(p.x,p.y-12,5,col)
+			4:
+				if v:
+					diamond(p.x,p.y,24.,FAINT)
+					diamond(p.x,p.y,18.,DUSK,false)
+				elif i==puzzle.cursor:
+					for j in 6:
+						var a=Vector2.UP.rotated(j*PI/3.)
+						stroke(p,p+a*24.,WHITE,3)
+						stroke(p+a*12.,p+a*12.+a.rotated(.75)*11.,WHITE,2.)
+				elif i==puzzle.target: sigil(p.x,p.y,21,GOLD)
+				elif (i%5==puzzle.cursor%5 or int(i/5)==int(puzzle.cursor/5)): draw_circle(p,3.,TEAL)
+			5:
+				if i in puzzle.path:
+					diamond(p.x,p.y,47.,Color(w.sun,.29))
+					diamond(p.x,p.y,46.,GOLD,false)
+				txt(v,p.x,p.y+13,38,c,display,1)
+			6:
+				draw_circle(p,19.,INK)
+				var col=GOLD if i==puzzle.cursor else TEAL if hot else DIM
+				ring(p,19.,col)
+				if i==puzzle.cursor: ring(p,24.+sin(t*4.)*2.,GOLD)
+				diamond(p.x,p.y,10.,col,i==puzzle.cursor)
+	if mode==2:
+		for piece in puzzle.traced:
+			var p=vault_point(piece[0])
+			for k in [piece[1],piece[2]]:
+				var q=p+Vector2(puzzle.STEP[k])*unit*.5
+				stroke(p,q,Color(GOLD,.18),10.)
+				stroke(p,q,GOLD,3.)
+	if mode==5:
+		for i in 6:
+			var p=vault_point(i*3+2 if i<3 else i+3)+(Vector2.RIGHT if i<3 else Vector2.DOWN)*117.
+			var val=puzzle.heat(i)
+			var goal=puzzle.goals[i]
+			txt("%d / %d"%[val,goal],p.x,p.y+6,19,TEAL if val==goal else BLOOD if val>goal else GOLD,bold,1)
+	sigil(975,221,39,accent)
+	spaced(l("ЗАМОК СХОВКУ","VAULT SEAL"),780,319,15,GOLD,3)
+	prose(puzzle.HINTS[mode][lang],780,366,399,21,P,ui_font,31)
+	txt(l("Ходи  ","Moves  ")+str(puzzle.moves),780,539,19,TEAL,bold)
+	button("retry",l("Почати заново","Restart puzzle"),780,568,286,47)
+
+func encounter_hud(b):
+	if b.region==3:
+		for h in b.arena.hearts:
+			var x=408+h.id*159
+			var col=b.arena.TINT[h.id] if h.alive else DIM
+			gauge(x,55,146,11,3.*h.health/b.top,col)
+			rect(x-2,101,150,23,HALF)
+			txt(b.arena.TITLES[h.id][lang],x+73,118,14,col,bold,1)
+		var inh=b.arena.inhaling()
+		var c=GOLD if inh else TEAL
+		var f=b.arena.rhythm/b.arena.LUNG
+		rect(553,560,174,47,HALF)
+		txt(l("Вдих","Inhale") if inh else l("Видих","Exhale") if b.arena.exhaling() else "· · ·",640,581,16,c,bold,1)
+		rule(568,594,144,DIM)
+		rule(588,594,69,GOLD)
+		diamond(568+f*144,594,5,c)
+	elif b.region==2 and b.immune:
+		gauge(545,108,190,6,b.arena.charge,TEAL if b.arena.aligned else GOLD)
+	for a in b.devices:
+		if pl.cam.is_position_behind(a.p): continue
+		var p=pl.cam.unproject_position(a.p)
+		if p.y<154 or p.y>601 or p.x<26 or p.x>1254: continue
+		var col=GOLD
+		if b.region==1 and b.arena.active!=a.id: continue
+		if b.region==2:
+			col=TEAL if not a.turns else GOLD
+			txt("I" if a.id==0 else "II",p.x,p.y-59,18,col,bold,1)
+		if b.region==3:
+			col=b.arena.TINT[a.id]
+			if not a.broken and (a.growth<1. or not b.arena.inhaling()): col=DIM
+		diamond(p.x,p.y-41,6,col,false)

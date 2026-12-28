@@ -41,10 +41,7 @@ func run(game):
 	g.use_object("crack")
 	check(g.gui.current=="runes" and not g.gui.puzzle.won,"vault locked")
 	var puz=g.gui.puzzle
-	for j in 9:
-		for r in 4:
-			if puz.won or puz.turns[j]==puz.ANSWER[j]: break
-			g.gui.activate("tile/"+str(j))
+	play_vault(puz)
 	check(puz.won and not g.access("crack"),"conduit solved")
 	g.use_object("hoard")
 	g.bag.equip(14)
@@ -65,10 +62,21 @@ func run(game):
 	transfer()
 	key_profiles()
 	test_seeds()
+	test_vaults()
 	await controls_and_terrain()
 	await menus()
 	await campaign()
 	await trials_and_creatures()
+	for order in [[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]:
+		g.practice_run(3,true)
+		await frame()
+		g.player.position=Vector3(0,.14,-45)
+		g.player.shield=500.
+		g.simulate(.016)
+		var m=g.boss
+		await colony(m,order)
+		check(m.dead and g.access("next"),"practice victory "+str(order))
+		g.win_timer=0.
 	print("QA TOTAL ",tests," FAILED ",fails)
 	g.shutdown(0 if fails==0 else 1)
 
@@ -109,6 +117,7 @@ func key_profiles():
 	old.set_value("keys","lamp",KEY_F)
 	old.set_value("keys","special",KEY_R)
 	old.set_value("keys","pack",KEY_B)
+	old.set_value("keys","grapple",KEY_G)
 	old.save(controls.legacy_path)
 	controls.setup()
 	check(controls.binds.lamp==KEY_R and controls.binds.pack==KEY_B,"upgrade untouched lamp")
@@ -118,10 +127,12 @@ func key_profiles():
 	old.save(controls.legacy_path)
 	controls.setup()
 	check(controls.binds.lamp==KEY_H and controls.binds.map==KEY_R,"custom lamp and R")
+	check("grapple" not in controls.binds and controls.binds.slow==KEY_T and controls.binds.guard==-2,"single hook and slow time")
+	controls.rebind("map",KEY_G)
 	controls.rebind("lamp",KEY_F)
 	controls.persist()
 	controls.setup()
-	check(controls.binds.lamp==KEY_F and controls.binds.pack==KEY_B,"keep new rebind")
+	check(controls.binds.map==KEY_G and controls.binds.lamp==KEY_F and controls.binds.pack==KEY_B,"keep new rebind")
 	old.load(controls.legacy_path)
 	check(old.get_value("keys","lamp")==KEY_H,"0.7 config intact")
 	DirAccess.remove_absolute(controls.path)
@@ -207,10 +218,7 @@ func campaign():
 			check(not g.access("hoard"),"chest locked from behind")
 			g.use_object("crack")
 			var puzzle=g.gui.puzzle
-			for j in 9:
-				for step in 4:
-					if puzzle.won or puzzle.turns[j]==puzzle.ANSWER[j]: break
-					g.gui.activate("tile/"+str(j))
+			play_vault(puzzle)
 			check(g.access("hoard") and g.gui.current=="","vault solves "+str(b))
 			g.use_object("hoard")
 			check(not g.access("hoard"),"vault reward cannot repeat")
@@ -263,16 +271,15 @@ func campaign():
 		check(is_instance_valid(g.boss),"boss spawn "+str(b))
 		if not is_instance_valid(g.boss): continue
 		var m=g.boss
-		for stage in m.phase_cap:
+		if b==3: await colony(m,[0,1,2])
+		for stage in (0 if b==3 else m.phase_cap):
+			if b<3:
+				ritual(m)
+				continue
 			for j in 209:
 				g.simulate(1./60.)
 				if j%14==0: await frame()
-			if b==1 and stage>0: check(m.devices.is_empty() and not m.immune,"no second silk cage")
-			else: check(m.immune and not m.devices.is_empty(),"shield "+str(b))
-			if b==3:
-				m.trigger(m.devices[0])
-				check(m.devices.size()==3,"covered nodes cannot break")
-				m.illuminate()
+			check(m.immune and not m.devices.is_empty(),"shield "+str(b))
 			if b>=4:
 				if m.warning>0: m.finish_cast(pl)
 				var expected=["shards","vents","pull"][b-4]
@@ -289,7 +296,6 @@ func campaign():
 			for a in m.devices.duplicate():
 				pl.position=a.p+Vector3(0,0,1.4)
 				m.trigger(a)
-				if b==1: check(not a.m.visible,"silk hidden on sever")
 				for j in 4:
 					if a in m.devices: m.trigger(a)
 			check(not m.immune,"exposed "+str(b))
@@ -480,7 +486,7 @@ func controls_and_terrain():
 	var victim=g.spawn(2,pl.position+Vector3(0,0,-3.5),"tether")
 	await frame()
 	pl.cam.look_at(victim.center(),U)
-	pl.hook(false)
+	pl.hook()
 	check(pl.hook_hint==-1,"inward arrows")
 	check(pl.cable.active and victim.hp==victim.top,"no instant hook damage")
 	for j in 8: pl.cable.tick(1./60.)
@@ -491,7 +497,7 @@ func controls_and_terrain():
 	pl.hook_cd=0.
 	pl.stamina=100.
 	pl.cam.rotation=Vector3.ZERO
-	pl.hook(false)
+	pl.hook()
 	var far=0.
 	for j in 72:
 		pl.cable.tick(1./60.)
@@ -510,7 +516,7 @@ func controls_and_terrain():
 	await frame()
 	var start=pl.position
 	pl.cam.look_at(heavy.center(),U)
-	pl.hook(false)
+	pl.hook()
 	check(pl.hook_hint==1,"outward arrows")
 	for j in 58:
 		await frame()
@@ -525,10 +531,216 @@ func controls_and_terrain():
 	await frame()
 	pl.cam.look_at(heavy.center(),U)
 	var before=heavy.hp
-	pl.hook(false)
+	pl.hook()
 	check(pl.hook_hint==0,"wall occludes heavy target")
 	for j in 48:
 		await frame()
 		pl.tick(1./60.)
 	check(heavy.hp==before and pl.position.distance_to(start)<.5 and not pl.cable.active,"wall blocks pull")
 	obstacle.queue_free()
+
+func play_vault(p):
+	var solution=solve_vault(p)
+	g.gui.activate("retry")
+	for i in solution:
+		g.gui.activate("tile/"+str(i))
+		if p.won: break
+
+func test_vaults():
+	var p=preload("res://runes.gd").new()
+	for b in 7:
+		var layouts={}
+		for key in 32:
+			p.reset(key+781,b)
+			var signature=hash([p.cells,p.links,p.goals,p.start,p.target])
+			layouts[signature]=true
+			check(not p.won,"unsolved vault on entry")
+			var moves=solve_vault(p)
+			p.reset(key+781,b)
+			check(hash([p.cells,p.links,p.goals,p.start,p.target])==signature,"repeatable vault")
+			for i in moves: p.spin(i)
+			check(p.won,"solvable vault %d seed %d"%[b,key])
+		check(layouts.size()>4,"variety in vault "+str(b))
+
+func walk_links(p,v,used):
+	if used.size()==p.links.size(): return []
+	for j in p.links.size():
+		if j in used or v not in p.links[j]: continue
+		var to=p.links[j][1-p.links[j].find(v)]
+		var tail=walk_links(p,to,used+[j])
+		if tail!=null: return [to]+tail
+	return null
+
+func walk_roots(p,visited):
+	if p.won: return []
+	var i=p.start
+	if not visited.is_empty():
+		var prev=visited.back()
+		var entry=p.incoming if visited.size()==1 else p.STEP.find(p.coord(visited[-2])-p.coord(prev))
+		var pair=p.ends(prev)
+		var pos=p.coord(prev)+p.STEP[pair[1-pair.find(entry)]]
+		if not p.inside(pos): return null
+		i=pos.y*3+pos.x
+	if i in visited: return null
+	var clicks=[]
+	var entry=p.incoming if visited.is_empty() else p.STEP.find(p.coord(visited.back())-p.coord(i))
+	for k in 4:
+		if entry in p.ends(i):
+			var tail=walk_roots(p,visited+[i])
+			if tail!=null: return clicks+tail
+		p.spin(i)
+		clicks.append(i)
+		if p.won: return clicks
+	return null
+
+func solve_vault(p):
+	var moves=[]
+	match p.kind:
+		0:
+			var result=walk_roots(p,[])
+			if result!=null: return result
+		1:
+			for n in range(1,5): moves.append_array([p.cells.find(n),p.cells.rfind(n)])
+		2,3,5:
+			var choices=[]
+			for i in p.cells.size():
+				if p.kind!=2 or p.cells[i]: choices.append(i)
+			var last=0
+			for i in range(1,1<<choices.size()):
+				var mask=i^(i>>1)
+				var bit=mask^last
+				var index=0
+				while (bit>>index)>1: index+=1
+				p.spin(choices[index])
+				last=mask
+				if p.won:
+					for j in choices.size():
+						if mask&(1<<j): moves.append(choices[j])
+					return moves
+		4:
+			var queue=[p.start]
+			var route={p.start:[]}
+			while not queue.is_empty():
+				var a=queue.pop_front()
+				for d in p.STEP:
+					var v=p.slide(a,d)
+					if route.has(v): continue
+					route[v]=route[a]+[v]
+					if v==p.target: return route[v]
+					queue.append(v)
+		6:
+			var result=walk_links(p,p.start,[])
+			if result!=null: return result
+	return moves
+
+func hit_hook(point):
+	var pl=g.player
+	if pl.cable.active: pl.cable.reel()
+	pl.cam.look_at(point,U)
+	pl.stamina=100.
+	pl.hook_cd=0.
+	pl.travel_cd=0.
+	pl.air_hook=false
+	pl.grapple=0.
+	pl.dash=0.
+	pl.hook()
+	for j in 65:
+		if not pl.cable.active or pl.grapple>0: break
+		pl.cable.tick(1./60.)
+
+func slash_at(point):
+	var pl=g.player
+	pl.cam.look_at(point,U)
+	pl.stamina=100.
+	pl.recovery=0.
+	pl.attack()
+
+func ritual(m):
+	var pl=g.player
+	var a=m.arena
+	var before=m.phase
+	match m.region:
+		0:
+			if before==2: pl.position=m.devices[0].p
+			for k in 95: m.tick(1./60.)
+			check(a.cast=="roots","roots have windup")
+			pl.position+=Vector3(0,0,-3)
+			for k in 84: m.tick(1./60.)
+			check(not m.immune and (before==1 or m.stun>0.),"roots can be baited")
+		1:
+			if before==1:
+				pl.position=m.CENTER+Vector3(0,.16,7.3)
+				for k in 95: m.tick(1./60.)
+				check(a.cast=="drop","silk tension")
+				var strand=m.devices[a.active]
+				m.trigger(strand,"blade")
+				check(m.immune,"dagger cannot pull silk")
+				hit_hook(strand.p)
+				check(not m.immune and m.stun>0.,"sever active strand")
+			else:
+				pl.position=m.position+Vector3(0,.12,3)
+				m.illuminate()
+				check(not m.immune and m.stun>0. and m.devices.is_empty(),"dazzle on ground")
+		2:
+			check(m.devices.size()==before and not a.aligned,"prism count")
+			if before==2:
+				for k in 224: m.tick(1./60.)
+				check(m.immune and g.effects.any(func(f): return f[2]=="beam"),"misaligned ray fires outward")
+			for prism in m.devices:
+				pl.position=prism.p+Vector3(0,-1.39,3.5)
+				for k in 4:
+					if prism.turns>0: hit_hook(prism.p)
+			check(m.immune and a.aligned,"aim prism chain before impact")
+			for j in 260:
+				if not m.immune: break
+				m.tick(1./60.)
+			check(not m.immune and not m.shield_mesh.visible,"reflected light shield")
+	for k in 24:
+		if m.dead or m.phase!=before: break
+		pl.position=m.position+Vector3(0,0,2.17)
+		slash_at(m.center())
+	check(m.dead or m.phase>before,"phase advancement "+str(m.region))
+
+func colony(m,order):
+	var a=m.arena
+	var pl=g.player
+	pl.lamp.visible=false
+	print("HEARTS ",order)
+	for id in order:
+		var h=a.hearts[id]
+		pl.position=m.CENTER+U*.14
+		for j in 270: m.tick(1./60.)
+		m.trigger(h,"hook")
+		check(h.transfer==0. and not h.broken,"missed inhale")
+		m.trigger(h,"blade")
+		check(h.growth==0.,"sever spore")
+		for j in 200: m.tick(1./60.)
+		check(a.inhaling() and h.growth>=1.,"regrowth")
+		check(g.mobs.filter(func(f): return f.summoned and not f.dead).size()<=4,"brood limit")
+		pl.position=h.stem-h.axis*2.6
+		pl.position.y=.2
+		hit_hook(h.p)
+		for j in 40: m.tick(1./60.)
+		check(h.broken and not h.open,"backflow")
+		var hp=m.hp
+		m.trigger(h,"blade",50.)
+		check(m.hp==hp,"sealed petals")
+		if id>0:
+			pl.position=m.CENTER+U*.08
+			pl.velocity=Vector3.ZERO
+			hit_hook(h.ring)
+			check(pl.grapple>0.,"cast from center "+str(id))
+			for k in 78:
+				pl.move(1./60.)
+				if pl.cable.active: pl.cable.tick(1./60.)
+				if k%12==0: await frame()
+			check(pl.position.distance_to(h.ledge)<1.9,"land on shelf "+str(id)+" "+str(pl.position))
+		else: pl.position=h.core-h.axis*1.99-U*1.19
+		for j in 140: m.tick(1./60.)
+		check(h.open,"open petals")
+		for j in 16:
+			if not h.alive: break
+			slash_at(h.core)
+		check(not h.alive,"cut heart "+str(id))
+		if h.alive: return
+	check(m.dead and a.living==0,"all hearts cut")

@@ -1,7 +1,5 @@
 extends "res://sculpt.gd"
 const DB=preload("res://content.tres")
-const Water=preload("res://water.gdshader")
-const Rays=preload("res://shafts.gdshader")
 const ORN=Color("b7864a")
 const ASH=Color("392c2b")
 const GOLD=Color("ffdf8a")
@@ -17,42 +15,26 @@ var lights=[]
 var motes=[]
 var fires=[]
 var portals=[]
-var panels=[]
-var traps=[]
-var islands=[]
 var topology_ok=false
 var hooks=[]
-var fx=[]
 var cover=[]
 var flip=1
-var alcove=0
 var gate
-var secret
-var rain
-var wave
 var rng=RandomNumberGenerator.new()
 var low_detail=[]
 var t=0.
-var path_points=[]
-var bg_music=0
 var uniforms
-var basin_z=8
 var depths
 var spawn_point=SPAWN
 var monster_sites=[]
-var extras=[]
 var light_runes=[]
 var seals={}
-var chapter_gate
 func start_point(id):
 	if id=="home": return spawn_point
-	if id=="village" and index!=0 and depths!=null: return depths.point(depths.rest_room)+U*.18
+	if id=="village" and index!=0: return depths.point(depths.rest_room)+U*.18
 	if id=="village": return Vector3(0,32.15,108.7)
 	return Vector3(.54*flip,.23,-33.8)
-func height_at(p):
-	return floor_y(p.x,p.z)
-func near_pit(p):
-	return (depths==null and index==6 and absf(p.z-8.)<3.5 and absf(p.x)>1.9) or (depths!=null and depths.in_void(p))
+func near_pit(p): return depths.in_void(p)
 func set_crest(v):
 	for k in light_runes:
 		k.visible=v
@@ -65,7 +47,7 @@ func build(b:int, key:int):
 	rng.seed=key+7087*b
 	dice.seed=rng.seed
 	flip=1 if rng.randf()>.5 else -1
-	alcove=rng.randi_range(-2,2)
+	rng.randi_range(-2,2) # Retain the sampler position for existing seeds.
 	uniforms=DB.biomes[b]
 	rock=Color(uniforms[4])
 	floor_tint=Color(uniforms[5])
@@ -77,44 +59,18 @@ func build(b:int, key:int):
 		spawn_point=Vector3(0,48.14,201.5)
 		depths=preload("res://descent.gd").new()
 		depths.configure(self)
-	elif index<=EXPANDED:
+	else:
 		depths=preload("res://expedition.gd").new()
 		depths.configure(self)
 	shell()
-	if depths==null: waters()
 	architecture()
-	if depths!=null: depths.build()
-	if index==0 or depths==null: landmarks()
+	depths.build()
+	if index==0: landmarks()
 	dress()
 	vegetation()
 	dust()
 	finish()
-	# Walkable samples used by steering, the map and the topology test.
-	path_points=[Vector3(0,0,15),Vector3(0,0,2),Vector3(0,0,-9),Vector3(0,0,-19),Vector3(0,0,-24),Vector3(flip*3,0,-29),Vector3(0,0,-35),MID]
-	topology_ok=validate_layout()
-
-# Validate the randomized outline and cover. Gates count as open for this
-# check. route.gd additionally exercises elevations with the controller.
-func validate_layout():
-	if depths!=null: return depths.validate()
-	var raster=AStarGrid2D.new()
-	raster.region=Rect2i(-26,-69,53,89)
-	raster.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	raster.update()
-	for z in range(-69,20):
-		var west=span(z,-1)+1.25
-		var east=span(z,1)-1.25
-		for x in range(-26,27):
-			if x<west or x>east or (abs(z-8)<4 and abs(x)>1) or (z in [-21,-38] and abs(x)>1):
-				raster.set_point_solid(Vector2i(x,z),true)
-	for q in cover:
-		for x in range(roundi(q.x)-1,roundi(q.x)+2):
-			for z in range(roundi(q.z)-1,roundi(q.z)+2):
-				raster.set_point_solid(Vector2i(x,z),true)
-	for q in [table.east.pos,table.west.pos,table.next.pos,table.haven.pos]:
-		var goal=Vector2i(roundi(q.x),roundi(q.z))
-		if raster.get_id_path(Vector2i(0,16),goal).is_empty(): return false
-	return true
+	topology_ok=depths.validate()
 
 func width(z:float):
 	if z>20 or z< -70: return -10.
@@ -135,22 +91,15 @@ func offset(z):
 
 func span(z,s):
 	var w=width(z)
-	if z>-17 and z<4 and s==-flip:
-		w+=(3.+index*.6)*exp(-pow((z+3.+alcove)/4.1,2))
-	if z > -19 and z< -1:
-		if s==flip: w+=6.2*exp(-pow((z+9.+alcove)/3.5,2))
-		else: w+=3.*exp(-pow((z+6.)/4.,2))
 	if z< -39 and z> -68: w+=1.1*sin(index+z*.63+s)
 	return offset(z)+s*w
 
 func floor_y(x:float,z:float):
-	if z>=-18 and depths!=null: return depths.elevation(x,z)
-	var river=clampf(3.5-absf(z-8.),0.,1.) if index!=4 else 0.
-	if index==6: river*=7.
+	if z>=-18: return depths.elevation(x,z)
 	var bank=clampf((absf(x)-5.)/8.,0.,1.)*clampf(1.-abs(z+9.)/10.,0.,1.)
 	var hills=bank*(1.9+.45*sin(z*.6+index)+.25*cos(x))
 	if z< -38.: hills+=.15*sin(x*.5+index)*cos(z*.46)
-	return hills-river*1.2
+	return hills
 
 func pos(x,z):
 	return Vector3(x,floor_y(x,z),z)
@@ -166,7 +115,7 @@ func shell():
 	var prev=[]
 	var sides=[[],[]]
 	var crown=[]
-	for z in range(-70,-17 if depths!=null else 21):
+	for z in range(-70,-17):
 		var row=[]
 		for i in 31:
 			var x=lerpf(span(z,-1),span(z,1),i/30.)
@@ -198,28 +147,25 @@ func shell():
 			for j in 2: quad(crown[j],crown[j+1],cap[j+1],cap[j],rock)
 		crown=cap
 		prev=row
-	if depths!=null:
-		for j in 2:
-			var start=Vector3(sides[j][0].x,0,-18.)
-			for k in range(1,5): tri(start,sides[j][k],sides[j][k+1],rock)
-			tri(start,sides[j][5],crown[1],rock)
-		# The hall terminates under a solid arch above the tunnel.
-		quad(sides[0][0]+U*4.58,sides[1][0]+U*4.58,sides[1][0]+U*17.,sides[0][0]+U*17.,rock)
-	for z in ([-70] if depths!=null else [-70,20]):
-		var p=Vector3(0,7,z)
-		box(p,Vector3(24,18,1),rock)
+	for j in 2:
+		var start=Vector3(sides[j][0].x,0,-18.)
+		for k in range(1,5): tri(start,sides[j][k],sides[j][k+1],rock)
+		tri(start,sides[j][5],crown[1],rock)
+	quad(sides[0][0]+U*4.58,sides[1][0]+U*4.58,sides[1][0]+U*17.,sides[0][0]+U*17.,rock)
+	box(Vector3(0,7,-70),Vector3(24,18,1),rock)
 	finish(0,true)
-	for i in range(-69,-19 if depths!=null else 20,3):
+	for i in range(-69,-19,3):
 		for s in [-1,1]:
 			var p=pos(span(i,s),i)
 			var sz=rng.randf_range(1.,2.7)
+			if i>=-36 and i<=-27: p.x+=s*1.61
 			gem(p+U*1.8,Vector3(sz,rng.randf_range(2.7,6.),2.5),rock.lightened(.13*rng.randf()),7,.34)
 			# precise shell collision below
 			for j in 2:
 				var h=rng.randf_range(2.,8.)
 				var a=p+Vector3(-s*rng.randf_range(.2,4.),13.-p.y,j*1.5)
 				rod(a,a-U*h+X*rng.randf_range(-.9,.9),rng.randf_range(.5,2.4),0.,rock.lightened(rng.randf()*.1),6)
-			if i%2!=0:
+			if i%2!=0 and (i< -36 or i> -27):
 				var t1=p+Vector3(-s*1.5,-.2,0)
 				rod(t1,t1+U*rng.randf_range(1.,4.),.72,.05,rock.lightened(.1))
 		var cut=4.2 if i>=-3 and i<9 and index==0 else -1.
@@ -228,55 +174,6 @@ func shell():
 			gem(p,Vector3(width(i)*.68+1.,rng.randf_range(2.,4.),4.4),rock,8,.27)
 	finish(0,true)
 	vertex_tint=Callable()
-
-func waters():
-	var mat=ShaderMaterial.new()
-	mat.shader=Water
-	mat.set_shader_parameter("deep",Color("145263") if index==0 else haze.darkened(.32))
-	mat.set_shader_parameter("rim",Color("70ffef") if index==0 else sun if index==5 else aura)
-	mat.set_shader_parameter("speed",0. if index==4 else 1.)
-	var h=-.3 if index!=4 else .055
-	if index==6: h=-6.45
-	for j in 6:
-		for i in 26:
-			var p=Vector3(i-13,h,j+5)
-			quad(p,p+Z,p+Z+X,p+X,Color.WHITE)
-	finish(0,false,1,mat)
-	if index in [0,2,4,5]:
-		for j in 6:
-			var p=Vector3(11.+j*.06,h,6.+j*.68)
-			rod(p+U*(9.+.45*j)+X*1.3,p,.35,.47,Color("aaf7fb") if index!=5 else sun,7)
-			gem(p,Vector3(.91,.48,.89),aura,6,.35)
-		finish(.98,false,.68)
-		add_light(Vector3(8,2,7),aura,8,2.3)
-	for j in 15:
-		var z=4.52+j*.5
-		var wood=[Color("896348"),Color("675757"),Color("54b0cf"),Color("964535"),Color("a7cbd6"),Color("4a3935"),Color("443c68")][index]
-		box(Vector3(0,-.08,z),Vector3(rng.randf_range(3.6,4.),.21,.42 if index==6 else .463),wood.darkened(rng.randf()*.27),rng.randf_range(-.035,.035))
-		for s in [-1,1]: box(Vector3(s*1.43,.034,z),Vector3(.09,.027,.09),ASH)
-	solid(Vector3(0,-.125,8),Vector3(3.8,.3,7.95))
-	for s in [-1,1]:
-		for j in 4:
-			var p=Vector3(s*1.82,0,4.3+2.45*j)
-			rod(p-U,p+U*1.19,.145,.124,ASH)
-			rod(p+U*.93,p+U*1.05,.165,.165,ORN)
-			if index in [2,4,6]:
-				rod(p+U*.51,p+U*1.61,.22,.014,aura,5)
-			elif j<3:
-				rod(p+U,p+Z*1.22+U*.79,.046,.046,ORN)
-				rod(p+Z*1.22+U*.79,p+Z*2.45+U,.046,.046,ORN)
-			else:
-				gem(p+U*1.45,Vector3(.17,.25,.17),GOLD)
-		solid(Vector3(s*1.85,.32,8),Vector3(.18,.86,7.55))
-	finish()
-	if index==0:
-		var ray=ShaderMaterial.new()
-		ray.shader=Rays
-		var root=at(Vector3(3,0,3))
-		for z in [0.,.65,1.3]:
-			root.quad(Vector3(-3.7,0,z),Vector3(3.7,0,z),Vector3(-.3,16,z),Vector3(-7.7,16,z),Color.WHITE)
-		root.finish(1,false,.2,ray)
-		add_light(Vector3(2,5,2),Color("fff3ae"),14,6.)
 
 func add_light(p,col,r,e,fire=false):
 	var o=OmniLight3D.new()
@@ -406,9 +303,7 @@ func portal(id,p):
 	portals.append(m)
 
 func architecture():
-	if depths==null: camp(Vector3(3.25,0,13.8),"home")
 	camp(Vector3(-1.65*flip,0,-33.7),"haven")
-	if depths==null and index in [2,4]: arch(Vector3(0,0,2.5),3.45,3.35+index*.55)
 	arch(Vector3(0,0,-21),2.85,3.35,true)
 	arch(Vector3(0,0,-38),3.02,3.18,true)
 	arch(Vector3(0,0,-65),3.5,4.4)
@@ -431,52 +326,71 @@ func architecture():
 	gate.ring(U*1.89+Z*.26,.96,.05,GOLD,4)
 	gate.ring(U*1.89+Z*.26,.55,.04,aura,4)
 	gate.finish(1.3)
-	if depths==null: outer_hall()
-	for s in [-1,1]:
-		for z in [-45,-61]: anchor(pos(s*8.,z)+U*4.6)
-		ruin(pos(s*9,-51),2.9)
-		ruin(pos(s*8,-59),1.67)
-	for j in 4:
-		var p=pos(3*cos(j*PI*.5),-54+3*sin(j*PI*.5))
-		rod(p-U*.33,p+U*.045,.62,.55,rock.lightened(.22))
-	ring(MID+U*.17,5.,.044,ORN,32,true)
-	ring(MID+U*.17,5.46,.065,ORN,32,true)
-	finish()
-	for z in [15.,0.,-10.,-22.,-31.,-45.,-56.,-65.]:
-		if depths!=null and z> -18: continue
-		add_light(Vector3(0,4.,z),aura if z<0 else sun,14,2.55)
+	if index!=3:
+		for s in [-1,1]:
+			for z in [-45,-61]: anchor(pos(s*8.,z)+U*4.6)
+			ruin(pos(s*10.4,-51),2.9)
+			ruin(pos(s*10.4,-59),1.67)
+		for j in 4:
+			var p=pos(3*cos(j*PI*.5),-54+3*sin(j*PI*.5))
+			rod(p-U*.33,p+U*.045,.62,.55,rock.lightened(.22))
+		ring(MID+U*.17,5.,.044,ORN,32,true)
+		ring(MID+U*.17,5.46,.065,ORN,32,true)
+		finish()
+	for z in [-22.,-31.,-45.,-56.,-65.]:
+		add_light(Vector3(0,4.,z),aura,14,2.55)
 
-func outer_hall():
+func vault(q,out):
+	var door=mark("crack","wall",q+out*1.24)
+	var shell=at(q)
+	shell.rotation.y=atan2(-out.x,-out.z)
+	door.rotation.y=shell.rotation.y
+	door.box(U*1.71-Z*.32,Vector3(4.12,3.57,.53),rock.lightened(.12),0,true)
+	var center=U*1.71
+	for j in range(-3,4):
+		door.box(X*j*.554+center-Z*.053,Vector3(.54,3.26,.086),floor_tint.darkened(.31+.04*(j%2)))
 	for s in [-1,1]:
-		var q=pos(10.*s,-8.+s*3.+alcove)
-		shrine("east" if s>0 else "west",q)
-		for d in [0.,1.,2.]:
-			var m=pos(s*(5.6+d*.42),-5.-d*5.+s*1.65)
-			var h=[2.55,4.75,1.28][int(d)]
-			ruin(m,h)
-		for z in [-4,-16]: anchor(pos(s*4.,z)+U*4.6)
-	var q=pos(flip*13.,-9.-alcove)
-	secret=at(q)
-	secret.box(U*1.51,Vector3(.5,4.15,4.2),rock.lightened(.05),0,true)
-	secret.finish()
-	for k in 4: secret.rod(U*(.48+k*.5)+X*(-flip)*.29+Z*.23*(k%2),U*(.98+k*.5)+X*(-flip)*.29+Z*.23*((k+1)%2),.043,.035,aura)
-	secret.finish(1.2)
-	for s in [-1,1]:
-		var a=q+Z*s*2.72
-		gem(a+U*.85,Vector3(1.78,4.,1.85),rock.lightened(.11),7,.2)
-		solid(a+U,Vector3(2.2,5.,1.75))
-		box(a+X*flip*2.15+U,Vector3(5.,5.,1.14),rock,0,true)
-	gem(q+U*3.74,Vector3(2.9,1.27,3.),rock,6,.3)
-	solid(q+U*3.94,Vector3(4.,2.,6.))
-	table["crack"]={"kind":"wall","pos":q-X*flip*.66,"mesh":secret}
-	chest("hoard",pos(flip*15.45,q.z))
-	chest("cache",pos(-flip*9.,-10.+rng.randi_range(-3,2)))
-	chest("ford",pos(-4.2,13.4))
-	pickup("journal",Vector3(2.,0,15),16)
-	for j in 5:
-		var x=rng.randf_range(2.2,4.25)*(-1 if j%2 else 1)
-		var z=1.-j*4.26+rng.randf_range(-.6,.6)
-		pickup("loot"+str(j),pos(x,z),rng.randi_range(1,5))
+		var foot=X*s*2.15-Z*1.35
+		shell.box(foot+U*1.72-Z*1.83,Vector3(.53,3.71,4.12),rock,0,true)
+		shell.rod(foot-U*.16,foot+U*3.54,.48,.38,rock.lightened(.24),8)
+		for h in [.24,.51,2.97,3.22]:
+			shell.rod(foot+U*h,foot+U*(h+.094),.5,.5,ORN,8)
+		for j in 5:
+			var p=foot-Z*(.76*j)+X*s*.16
+			shell.gem(p+U*.93,Vector3(.51,1.5+.37*cos(j),.68),rock.lightened(.09),6,.16)
+	shell.box(-Z*5.14+U*1.71,Vector3(4.39,3.62,.58),rock,0,true)
+	shell.box(-Z*3.15+U*3.55,Vector3(4.92,.46,4.56),rock.lightened(.15),0,true)
+	shell.box(-Z*1.14+U*3.42,Vector3(4.84,.11,.64),ORN)
+	shell.finish()
+	door.ring(center,1.14,.085,ORN,24)
+	door.ring(center,.93,.048,GOLD,24)
+	door.gem(center,Vector3(.95,.95,.12),rock.darkened(.5),12)
+	door.finish()
+	for j in 8:
+		var v=X.rotated(Z,j*PI*.25)
+		door.gem(center+v*1.14+Z*.078,Vector3.ONE*.074,GOLD,5)
+	var arms=[3,8,4,5,6,7,9][index]
+	var p=center+Z*.17
+	for j in arms:
+		var v=U.rotated(Z,j*TAU/arms)
+		var a=p+v*.77
+		var b=p+v.rotated(Z,TAU/arms)*.77
+		match index:
+			0,3:
+				door.rod(p,a,.068,.016,aura)
+				door.gem(a,Vector3(.17,.24,.09) if index==0 else Vector3(.21,.15,.08),sun)
+			1,4:
+				door.rod(p,a,.034,.019,aura)
+				for f in [.42,.72,1.]: door.rod(p.lerp(a,f),p.lerp(b,f) if index==1 else p.lerp(a,f)+v.rotated(Z,.88)*.21,.023,.022,aura)
+			2,5:
+				door.rod(a,b,.036,.036,sun)
+				door.rod(a,p+v.rotated(Z,.51)*.39,.043,.018,aura)
+			6:
+				door.rod(a,p+v.rotated(Z,4.*PI/arms)*.77,.018,.018,aura)
+	door.gem(p,Vector3(.135,.21,.092),GOLD,5)
+	door.finish(1.37)
+	chest("hoard",q+out*3.28)
+	add_light(q-out*.63+U*2.7,aura,5.,1.55)
 
 func ruin(p,h):
 	var stone=rock.lightened(.21)
@@ -493,7 +407,6 @@ func ruin(p,h):
 	block.occluder=volume
 	block.position=U*h*.5
 	m.add_child(block)
-	panels.append(m)
 	cover.append(p)
 
 func anchor(p,right=X):
@@ -521,10 +434,9 @@ func dress():
 	for j in 92:
 		var z=rng.randf_range(-68.,17.)
 		var s=1 if j%2 else -1
+		if z> -39.: continue
 		var p=pos(span(z,s)-s*rng.randf_range(1.25,3.6),z)
-		if z< -18. and z> -39.: continue
-		if depths!=null and z> -39.: continue
-		if z> -18. and z<0. and absf(p.x)<14.: continue
+		if absf(p.x)<4. or (index==3 and p.distance_to(MID)<13.): continue
 		var h=rng.randf_range(.67,3.8)
 		if index==0 or index==3:
 			if j%3==0 or index==3:
@@ -578,7 +490,7 @@ func dress():
 				lit.rod(q-U*.5,q+Vector3(.32*(k-1),.12+.43*(k%2),.13*k),.22,.04,aura,5)
 	if index==1:
 		for s in [-1,1]:
-			for z in [-6,-22,-39,-53,-64]:
+			for z in [-22,-39,-53,-64]:
 				weave(web,Vector3(s*4.,5,z),3.9)
 			for z in [-25,-29,-33]:
 				var p=Vector3(offset(z)+s*2.6,0,z)
@@ -627,15 +539,14 @@ func vegetation():
 		else: temp.gem(Vector3.ZERO,Vector3(.35,.29,.35),rock.lightened(.14),5,.26)
 		var model=temp.finish().mesh
 		temp.queue_free()
-		for chunk in 5:
+		for chunk in 3:
 			var transforms=[]
 			for i in 175:
 				var z=rng.randf_range(-69.+chunk*17.5,-51.5+chunk*17.5)
-				if depths!=null and z> -23.: continue
+				if z> -23.: continue
 				var x=lerpf(span(z,-1),span(z,1),rng.randf())
 				if abs(x-offset(z))<2.4 or (absf(z+54.)<11 and abs(x)<10): continue
-				if z>11. and absf(x)<6.: continue
-				if z< -31 and z> -37: continue
+				if z< -26 and z> -37: continue
 				if index!=0 and index!=3 and j<2 and i%3: continue
 				var scale1=rng.randf_range(.36,1.68)
 				var b=Basis(U,rng.randf()*TAU).scaled(Vector3.ONE*scale1)
@@ -662,14 +573,13 @@ func dust():
 	for i in 5:
 		var m=at(Vector3.ZERO)
 		for j in 126:
-			var q=Vector3(rng.randf_range(-12.,12.),rng.randf_range(.05,8.),rng.randf_range(-68.,-20. if depths!=null else 19.))
+			var q=Vector3(rng.randf_range(-12.,12.),rng.randf_range(.05,8.),rng.randf_range(-68.,-20.))
 			var sz=rng.randf_range(.008,.038)
 			m.gem(q,Vector3.ONE*sz,GOLD if index==0 else aura,3)
 		m.finish(1.7)
 		motes.append(m)
 
 func animate(dt):
-	for j in islands.size(): islands[j].position.y=4.7+.31*cos(t*.38+j)
 	t+=dt
 	for a in lights:
 		if a[2]: a[0].light_energy=a[1]*(.98+.065*sin(t*11)+.084*cos(t*8.1))
@@ -682,7 +592,7 @@ func animate(dt):
 
 func landmarks():
 	# A high gallery is accessible after the first return from the crypt.
-	var p=Vector3(-4.71,48.,203.13) if index==0 else Vector3(-flip*9.7,0.,.3)
+	var p=Vector3(-4.71,48.,203.13)
 	var ledge=at(p)
 	ledge.box(U*.74,Vector3(4.3,2.34,3.8),rock.lightened(.12),0,true)
 	ledge.box(U*1.95,Vector3(4.32,.14,3.82),floor_tint,0,true)
@@ -693,107 +603,11 @@ func landmarks():
 	chest("loft",p+U*2.05)
 	anchor(p+U*5.1)
 	var inset=at(Vector3.ZERO)
-	var glow=at(Vector3.ZERO)
-	match index:
-		0:
-			for s in [-1,1]:
-				var foot=MID+Vector3(11.5*s,0,-6.)
-				inset.rod(foot,foot+U*8.,1.26,.59,Color("643c29"),8)
-				for j in 7:
-					var q=foot+Vector3(cos(j)*2.3,7.2+j*.28,sin(j)*2.68)
-					inset.rod(foot+U*5.,q,.38,.107,ASH)
-					inset.gem(q,Vector3(2.8,1.71,2.44),flora.darkened(.29),7,.18)
-		1:
-			for z in [11.9,6.,1.8,-13.]:
-				for s in [-1,1]:
-					inset.box(Vector3(s*2.67,2.44,z),Vector3(.41,5.3,.5),ASH,0,true)
-					inset.box(Vector3(s*2.67,3.95,z),Vector3(.49,.3,.56),ORN)
-					inset.rod(Vector3(s*1.05,4.7,z),Vector3(s*2.64,3.13,z),.18,.18,ASH)
-				inset.box(Vector3(0,4.95,z),Vector3(6.8,.6,.52),ASH)
-				inset.rod(Vector3(0,4.94,z),Vector3(0,3.56,z),.035,.035,ORN)
-				glow.gem(Vector3(0,3.48,z),Vector3(.16,.32,.16),sun,5)
-			for s in [-1,1]:
-				inset.box(Vector3(.78*s,.068,5.),Vector3(.067,.065,18.3),Color("827c77"))
-				for z in [-13.,-8.,-3.]:
-					var q=pos(14.*s,z)
-					inset.box(q+U*.7,Vector3(1.26,1.45,2.5),rock.lightened(.26))
-					inset.box(q+U*1.43,Vector3(1.42,.22,2.65),rock.lightened(.37))
-					inset.ring(q+U*1.56,.38,.036,ORN,4,true)
-			traps.append([Vector3(1.38,.16,-13),1.62,"web"])
-		2:
-			for j in 5:
-				var a=Vector3(0,5.6+cos(j)*.54,9.-j*6.)
-				glow.ring(a,2.7+.26*j,.034,aura,6)
-				glow.ring(a,1.8,.027,sun,4)
-				inset.rod(a-U*1.22,a+U*.23,.02,.47,flora,6)
-				glow.rod(a+U*.23,a+U*1.7,.47,.04,aura,6)
-			for i in 4:
-				var a=MID+Vector3(cos(.785+i*PI*.5)*13,2.4,sin(.785+i*PI*.5)*13)
-				glow.ring(a,1.85,.068,sun,6)
-				glow.rod(a,a+U*10,.037,.05,aura)
-			traps.append([Vector3(-2.46,.15,-13),1.45,"frost"])
-		3:
-			for s in [-1,1]:
-				for j in 5:
-					var q=Vector3(s*(6.5+j*.38),0,10.-j*6.)
-					if j>=2: continue
-					var y=5.+sin(j)*1.5
-					inset.rod(q-U,q+U*y,.48,.256,Color("bb855e"))
-					inset.gem(q+U*y,Vector3(2.22,1.2,2.42),flora.lightened(.13),9,.14)
-					glow.rod(q+U*(y-.65),q+U*(y-.49),1.39,1.98,aura,9)
-					for k in 5:
-						var end=q+U*(y-.49)+Vector3(cos(k),0,sin(k))*1.27
-						glow.rod(end,end-U*(.5+.17*k),.016,.02,sun)
-			traps.append([Vector3(-2.9,.1,-10.),2.15,"poison"])
-			traps.append([Vector3(3.1,.14,-14.),1.5,"poison"])
-		4:
-			for s in [-1,1]:
-				for i in 5:
-					if i in [1,2]: continue
-					var q=Vector3(s*9.4,0,-17.+i*6.2)
-					inset.rod(q-U,q+U*5.9,.64,.49,rock.lightened(.21),9)
-					inset.rod(q+U*5.85,q+U*6.49,.89,.93,floor_tint,8)
-					inset.rod(q+U*6.52,q+U*9.54,.94,.014,aura,6)
-					glow.rod(q+U*6.33,q+U*6.42,.965,.966,aura,7)
-				for i in 7:
-					var q=Vector3(s*(4+i),0,-64.)
-					inset.box(q+U*4.3,Vector3(.9,9.,1.4),rock.lightened(.23))
-					inset.rod(q+U*8.8,q+U*(11.+cos(i)),.77,.03,aura,5)
-					glow.box(q+U*5.7+Z*.75,Vector3(.29,2.4,.12),sun)
-				var q=Vector3(3.52*s,6.,2.5)
-				inset.box(q+Z*.94-U*1.5,Vector3(1.22,3.4,.063),Color("273957"))
-				glow.ring(q+Z+U*(-1.32),.42,.034,GOLD,4)
-			traps.append([Vector3(.27,.14,-16.),1.79,"frost"])
-		5:
-			for s in [-1,1]:
-				for j in 4:
-					var q=Vector3(s*(6.95+j*.28),.04,9.-5.1*j)
-					if j>=2 and j<5: continue
-					inset.rod(q-U,q+U*3.56,1.26,.64,rock,7)
-					inset.rod(q+U*3.56,q+U*4.75,.64,1.34,rock.lightened(.14),7)
-					glow.rod(q+U*4.68,q+U*4.95,1.36,1.17,sun,8)
-					for v in 5:
-						var l=q+Vector3(cos(v)*.77,4.87,sin(v)*.77)
-						glow.rod(l,l+U*(1.37+sin(v)),.38,.02,flora,5)
-				for j in 7:
-					inset.ring(Vector3(s*3.5,7.2+.82*j,-2.),.58,.096,Color("655351"),8,j%2==1)
-				glow.rod(Vector3(s*11.,10.,-51),Vector3(s*10.,.1,-51),.62,.85,sun)
-			traps.append([Vector3(2.5,.13,-5.),1.56,"fire"])
-			traps.append([Vector3(-1.5,.17,-12.),1.39,"fire"])
-		6:
-			for j in 12:
-				var a=j*TAU/12.
-				var node=at(Vector3(cos(a)*9.7,4.,-54+sin(a)*9.7))
-				node.gem(Vector3.ZERO,Vector3(2.,.96,2.04),rock.lightened(.16),7,.18)
-				node.rod(-U*.37,-U*2.42,1.2,.075,rock,7)
-				node.finish(0,true)
-				node.ring(Vector3.ZERO,2.36,.027,aura,12,true)
-				node.finish(1.44)
-				islands.append(node)
-			for z in [12.,6.,0.,-6.]:
-				glow.ring(Vector3(0,2.,z),4.15,.039,flora,8)
-				for s in [-1,1]:
-					glow.gem(Vector3(s*4.2,2.,z),Vector3(.18,.68,.18),aura,4)
-			traps.append([Vector3(.61,.05,-11.),1.84,"void"])
+	for s in [-1,1]:
+		var foot=MID+Vector3(11.5*s,0,-6.)
+		inset.rod(foot,foot+U*8.,1.26,.59,Color("643c29"),8)
+		for j in 7:
+			var q=foot+Vector3(cos(j)*2.3,7.2+j*.28,sin(j)*2.68)
+			inset.rod(foot+U*5.,q,.38,.107,ASH)
+			inset.gem(q,Vector3(2.8,1.71,2.44),flora.darkened(.29),7,.18)
 	inset.finish(0,true)
-	glow.finish(1.22)

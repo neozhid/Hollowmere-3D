@@ -99,7 +99,7 @@ func init(g,id,p,key):
 
 func spawn(shape,c,p):
 	tint=c
-	body=Model.new() if is_boss else Beast.new()
+	body=preload("res://guardians.gd").new() if is_boss else Beast.new()
 	add_child(body)
 	if is_boss: body.critter(shape,c)
 	else: body.make(kind,c)
@@ -229,8 +229,6 @@ func approach(axis,speed,dt):
 						choice=way
 						break
 				axis=choice
-			if game.world.depths==null and absf(next.z-8)<3.85 and absf(next.x)>1.4:
-				axis=Vector3(-sign(position.x),0,0)
 	var v=axis.normalized()*speed+push
 	velocity.x=move_toward(velocity.x,v.x,dt*31.)
 	velocity.z=move_toward(velocity.z,v.z,dt*31.)

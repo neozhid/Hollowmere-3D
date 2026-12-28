@@ -174,8 +174,6 @@ func embellish(id,m):
 		a.arch(m.position-Z*3.2,2.34,3.12)
 	if not dark(m.position):
 		a.add_light(m.position+U*3.76,a.aura if style!="trial" else a.sun,r*2.,2.91)
-	if id==rest_room:
-		a.anchor(m.position+U*5.2-X*1.65)
 	for k in 4:
 		var dir=Vector3.RIGHT.rotated(U,(k+.5)*TAU/4.+rand_size(-.082,.082))
 		var q=dir*r*.84
@@ -288,23 +286,7 @@ func quests():
 			wall=dir
 			break
 	var out=axis(wall)
-	var m=a.mark("crack","wall",q+out*1.24)
-	var rot=atan2(-out.x,-out.z)
-	m.rotation.y=rot
-	m.box(U*1.72-Z*.31,Vector3(4.34,3.52,.55),a.rock.lightened(.17),0,true)
-	for i in 6:
-		var p=X*(i%2-.5)*.45+U*(.46+.412*i)
-		m.rod(p,p+X*(1 if i%2==0 else -1)*.45+U*.412,.045,.043,a.aura,5)
-	m.finish()
-	var casing=part(q)
-	casing.rotation.y=rot
-	for sign1 in [-1,1]:
-		casing.box(X*sign1*2.18+U*1.71-Z*3.21,Vector3(.51,3.6,4.4),a.rock,0,true)
-		casing.gem(X*sign1*2.23+U*1.16-Z*1.59,Vector3(.63,1.91,.78),tint(a.rock),6,.24)
-	casing.box(-Z*5.14+U*1.71,Vector3(4.39,3.62,.58),a.rock,0,true)
-	casing.box(-Z*3.15+U*3.55,Vector3(4.86,.45,4.49),a.rock,0,true)
-	casing.finish()
-	a.chest("hoard",q+out*3.28)
+	a.vault(q,out)
 	for label in wing:
 		station(label)
 		var p=point(wing[label])
@@ -315,6 +297,7 @@ func quests():
 	arena(a)
 
 func arena(a):
+	if chapter==3: return # Live walls, ribs and platforms belong to the encounter.
 	var m=part(a.MID)
 	var lights=part(a.MID)
 	for j in 8:
@@ -330,11 +313,6 @@ func arena(a):
 				m.rod(v-U,v+U*5.3,.93,.49,a.flora,6)
 				lights.rod(v+U*5.3,v*.86+U*7.,.5,.02,a.aura,6)
 				lights.ring(v+U*4.32,1.13,.055,a.sun,6)
-			3:
-				m.rod(v,v+U*5.,.72,.31,Color("d39d74"))
-				m.gem(v+U*5.4,Vector3(2.41,1.5,2.41),a.flora,8,.19)
-				lights.rod(v+U*4.71,v+U*4.91,1.61,2.11,a.aura,9)
-				m.rod(v,U*.11+d*2.65,.14,.06,a.rock.lightened(.15))
 			4:
 				var peak=v+U*(6.1 if j%2 else 8.4)
 				m.rod(v-U,peak,.78,.44,a.flora,5)

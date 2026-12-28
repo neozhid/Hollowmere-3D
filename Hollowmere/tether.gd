@@ -16,6 +16,7 @@ var span=14.
 var along=0.
 var retract=false
 var anchor=false
+var device_span=0.
 var pause=0.
 var clock=0.
 var struck=false
@@ -65,13 +66,20 @@ func cast(which,power,point=null):
 	dir=pl.forward()
 	anchor=point!=null
 	span=12.
+	device_span=0.
 	if anchor:
 		aim=point
 		span=minf(span,start.distance_to(point))
 		dir=start.direction_to(point)
 	else:
 		var foe=g.under_cross(span,.987)
-		if foe!=null and start.distance_to(foe.center())<=span: dir=start.direction_to(foe.center())
+		var device=g.device(start,dir,span-.8,.989)
+		if device!=null and (foe==null or dir.dot(start.direction_to(device.p))>=dir.dot(start.direction_to(foe.center()))-.012):
+			# A precise shot at a visible mechanism threads past nearby summons.
+			if dir.dot(start.direction_to(device.p))>.996:
+				device_span=start.distance_to(device.p)
+			dir=start.direction_to(device.p)
+		elif foe!=null and start.distance_to(foe.center())<=span: dir=start.direction_to(foe.center())
 		aim=start+dir*span
 	along=0.
 	retract=false
@@ -124,13 +132,19 @@ func fly(dest):
 	if pl.air_hook or pl.dash>0.: return
 	var distance=dest.distance_to(pl.position)
 	if distance<.25 or distance>13.: return
-	if not g.clear(pl.position+U*1.28,dest+U*1.28): return
+	var lift=clampf(.91+(dest.y-pl.position.y)*.34,.82,2.1) if anchor else 0.
+	var prev=pl.position+U*1.28
+	for k in range(1,6):
+		var t=k*.2
+		var q=pl.position.lerp(dest,t)+U*(1.28+4.*lift*t*(1.-t))
+		if not g.clear(prev,q): return
+		prev=q
 	struck=true
 	pl.air_hook=true
 	pl.launch=pl.position.direction_to(dest)
 	pl.grapple=distance/16.
 	pl.flight_time=pl.grapple
-	pl.flight_lift=clampf(.91+(dest.y-pl.position.y)*.34,.82,2.1) if anchor else 0.
+	pl.flight_lift=lift
 	pl.dodge_cd=maxf(pl.dodge_cd,.18)
 	pl.grace=0.
 	pl.velocity=Vector3.ZERO
@@ -169,9 +183,9 @@ func tick(dt):
 			if g.strike_node(a,dir,a.distance_to(b),.955,"hook"):
 				struck=true
 				retract=true
-			else:
+			elif along>device_span:
 				for m in g.mobs.duplicate():
-					if not is_instance_valid(m) or m.dead or start.distance_to(m.center())>span+m.radius: continue
+					if not is_instance_valid(m) or m.dead or (m.is_boss and m.region==3) or start.distance_to(m.center())>span+m.radius: continue
 					var near=Geometry3D.get_closest_point_to_segment(m.center(),a,b)
 					var u=m.center()+U*clampf(near.y-m.center().y,-m.height*.76,m.height*.84)
 					if near.distance_to(u)<m.radius+.18 and g.clear(start,u):

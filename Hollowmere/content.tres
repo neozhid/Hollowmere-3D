@@ -5,10 +5,10 @@
 [resource]
 script = ExtResource("1")
 biomes = [
-["Зелені гроти","Verdant grotto","Стародавній деревний велетень","Ancient treant","263d40","748960","57bc69","ffcf76","62f9cd","417877",[0,1,2,3],"Зруйнуй квіти, що живлять велетня.","Destroy the flowers that heal the treant."],
-["Павучі катакомби","Silken catacombs","Павуча матріархиня","Spider matriarch","322b48","645979","9155e0","ff8870","9abaff","443b69",[4,5,6,7],"Розірви обидві нитки крюком чи кинджалом.","Sever both silk knots with hook or dagger."],
-["Кришталеві печери","Prism caverns","Хранитель кристалу","Crystal keeper","214159","4a8899","52cbde","ff8ccb","9effef","267c9b",[8,9,10],"Поверни обидві призми до щита.","Turn both prisms towards the shield."],
-["Грибні ліси","Fungal forest","Серце грибниці","Mycelial heart","38254b","674e6b","bf51ec","ff9a37","97fd99","693863",[11,12,13,14],"Спалах ліхтаря → вузли. Перестрибуй хвилю.","Flash the nodes, then cut. Jump the wave."],
+["Зелені гроти","Verdant grotto","Друїд","The Druid","263d40","748960","57bc69","ffcf76","62f9cd","417877",[0,1,2,3],"Заманюй удари Друїда в коріння.","Bait the Druid into striking his roots."],
+["Павучі катакомби","Silken catacombs","Павучиха","Spider Matriarch","322b48","645979","9155e0","ff8870","9abaff","443b69",[4,5,6,7],"Під час стрибка зачепи тремтячу нитку.","Hook the vibrating silk during her leap."],
+["Кришталеві печери","Prism caverns","Хранитель кристалу","Crystal keeper","214159","4a8899","52cbde","ff8ccb","9effef","267c9b",[8,9,10],"Поверни призму крюком до сяйної грані.","Hook the prism to face the bright facet."],
+["Грибні ліси","Fungal forest","Серце грибниці","Mycelial heart","38254b","674e6b","bf51ec","ff9a37","97fd99","693863",[11,12,13,14],"Ліхтар покаже шлях від міхура до серця.","Lantern light reveals the vein to each heart."],
 ["Крижане королівство","Kingdom of ice","Льодяний король","Glacial king","385069","91afc6","9dd6ff","ffbf61","b9ffff","719cb8",[15,16,17,18],"Запали жаровні. Тепло руйнує кригу.","Light the braziers to break the frost."],
 ["Вогняні надра","Ember depths","Володар горнила","Lord of the forge","39262c","6e4641","e84b1b","ff971e","ffe984","964026",[19,20,21,22],"Відкрий обидва шлюзи, щоб охолодити панцир.","Open both sluices to cool the armour."],
 ["Безодня","The abyss","Вартовий безодні","Guardian of the abyss","151631","353257","6331a2","ff75d3","7995ff","181741",[23,24,25],"Досягни високих печатей і зруйнуй викривлення.","Reach the high seals and break the distortions."]
@@ -67,7 +67,7 @@ items = [
 abilities = [
 ["Повітряний ривок","Air dash","Q у повітрі","Q in the air"],
 ["Подвійний стрибок","Double jump","Пробіл у повітрі","Space in the air"],
-["Гак мандрівника","Grapple","Швидше відновлення крюка біля кілець","Faster ring grappling"],
+["Швидка лебідка","Quick winch","Швидше відновлення крюка біля кілець","Faster ring grappling"],
 ["Сповільнення часу","Time slip","T на три секунди","T for three seconds"],
 ["Крижаний настил","Frost walk","Перший крок на лаву створює кригу на 1,6 с","Freeze lava beneath you for 1.6 s"],
 ["Жар серця","Inner fire","C поглинає стихійну шкоду","C absorbs elemental damage"],

@@ -56,7 +56,7 @@ func cross_span(span,dest):
 		var origin=p.position
 		var goal=path[j]
 		p.cam.look_at(goal+Vector3.UP*3.07,Vector3.UP)
-		p.hook(false)
+		p.hook()
 		for t in 100:
 			await frame()
 			if t>16 and p.is_on_floor() and not p.cable.active: break
@@ -98,7 +98,7 @@ func unlock_tier(d,panel):
 			await frame()
 		p.cam.look_at(panel.targets[i].p,Vector3.UP)
 		if lock.mode in [gates.BLOOM,gates.FROST]: p.light_pulse()
-		else: p.hook(false)
+		else: p.hook()
 		for wait in 32: await frame()
 	p.cam.rotation=Vector3.ZERO
 	print("TIER ",lock.key," ",lock.open," ",lock.value," at ",p.position," inputs ",picks)
@@ -215,7 +215,7 @@ func expedition():
 				if p.stamina>=9 and p.hook_cd<=0. and not p.cable.active: break
 				await frame()
 			p.cam.look_at(pos+Vector3.UP*1.48,Vector3.UP)
-			p.hook(false)
+			p.hook()
 			for j in 65: await frame()
 		elif d.chapter in [3,4]:
 			p.lamp.visible=true

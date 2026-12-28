@@ -85,8 +85,10 @@ func fx(id,p=null,level=.0,pitch=1.):
 func tick(dt):
 	var apex=is_instance_valid(g.boss)
 	var battle=g.combat>0. and not apex
+	var tempo=1.+.061*(g.boss.phase-1) if apex else 1.
+	tracks[3].pitch_scale=move_toward(tracks[3].pitch_scale,tempo,dt*.14)
 	var tense=false
-	if g.player and not battle:
+	if g.player and not battle and not apex:
 		for m in g.mobs:
 			if g.player.position.distance_to(m.position)<12.: tense=true; break
 	var levels=[.03 if apex else .22 if battle else .56,.36 if tense else 0.,.62 if battle else 0.,.59 if apex else 0.]

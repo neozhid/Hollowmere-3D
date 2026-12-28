@@ -19,10 +19,8 @@ var target=null
 var target_time=0.
 var shots=[]
 var fields=[]
-var temporaries=[]
 var effects=[]
 var pool={}
-var hazards=[]
 var state="title"
 var hint=""
 var hint_time=0.
@@ -72,7 +70,7 @@ func under_cross(reach,limit):
 	var p=player.cam.global_position
 	var f=player.forward()
 	for m in mobs:
-		if not is_instance_valid(m) or m.dead: continue
+		if not is_instance_valid(m) or m.dead or (m.is_boss and m.region==3): continue
 		var d=m.center()-p
 		var r=d.length()
 		if r>reach+m.radius or r<.02: continue
@@ -84,11 +82,12 @@ func under_cross(reach,limit):
 			val=score
 	return best
 
-func device(a,dir,reach,limit):
-	if not is_instance_valid(boss): return null
+func device(a,dir,reach,limit,blade=false):
+	if not is_instance_valid(boss) or boss.dead: return null
 	var pick=null
 	var score=limit
 	for v in boss.devices:
+		if v.get("passive",false) or (not blade and v.get("broken",false)): continue
 		var d=v.p-a
 		var align=d.normalized().dot(dir)
 		if d.length()<=reach+.8 and align>score and clear(a,v.p):
@@ -96,7 +95,7 @@ func device(a,dir,reach,limit):
 			score=align
 	return pick
 
-func strike_node(a,dir,reach,limit,method="hit"):
+func strike_node(a,dir,reach,limit,method="hit",power=0.):
 	if world.depths!=null and world.depths.locks.hit(self,a,dir,reach,method):
 		player.hitmark=.18
 		return true
@@ -104,9 +103,11 @@ func strike_node(a,dir,reach,limit,method="hit"):
 		player.hitmark=.18
 		return true
 	if not is_instance_valid(boss): return false
-	var n=device(a,dir,reach,limit)
-	if n!=null:
-		boss.trigger(n)
+	if boss.region==1 and method=="hook" and boss.arena.snip(a,a+dir*reach):
+		player.hitmark=.18
+		return true
+	var n=device(a,dir,reach,limit,method=="blade")
+	if n!=null and boss.trigger(n,method,power):
 		player.hitmark=.18
 		return true
 	for egg in boss.eggs:
@@ -121,9 +122,9 @@ func strike_node(a,dir,reach,limit,method="hit"):
 func sweep(reach,amount,stagger,back):
 	var from=player.cam.global_position
 	var aim=player.forward()
-	strike_node(from,aim,reach,.38)
+	strike_node(from,aim,reach,.38,"blade",amount)
 	for m in mobs.duplicate():
-		if not is_instance_valid(m) or m.dead: continue
+		if not is_instance_valid(m) or m.dead or (m.is_boss and m.region==3): continue
 		var q=m.center()-from
 		var dot=q.normalized().dot(aim)
 		if q.length()>reach+m.radius or (dot<.45 and q.length()>1.63) or dot<-.05: continue
@@ -135,22 +136,6 @@ func sweep(reach,amount,stagger,back):
 		sound("clash",m.center(),-5.)
 		player.shake=maxf(player.shake,.066)
 		hit_delay=.045
-
-func fracture(power):
-	var axis=-player.basis.z
-	var hit=[]
-	for j in 7:
-		var p=player.position+axis*(1.+j*1.1)
-		var ground=ray(p+U*.93,p-U*1.27)
-		if ground.is_empty() or not clear(player.cam.global_position,p+U*.73): break
-		p=ground.position
-		spark(p+U*.18,world.sun)
-		for m in mobs.duplicate():
-			if m in hit or m.dead: continue
-			if m.position.distance_to(p)<1.32+m.radius and clear(p+U*.35,m.center()):
-				hit.append(m)
-				m.damage(power,1.12)
-	hit_delay=.07
 
 func area(p,r,amount,stagger):
 	for m in mobs.duplicate():
@@ -190,9 +175,6 @@ func acquire(key,c):
 		for j in 9:
 			var a=Vector3(sin(j*2.4),sin(j*6.9),cos(j*2.4))
 			m.rod(a*.25,a*.61,.043,.003,Color("ffcc6b"),4)
-	elif key=="arrow":
-		m.rod(Vector3.BACK*.41,Vector3.FORWARD*.15,.018,.01,c,5)
-		m.rod(Vector3.ZERO,Vector3.FORWARD*.2,.047,.001,Color.WHITE,4)
 	else:
 		m.gem(Vector3.ZERO,Vector3(.12,.12,.21),c,6)
 		m.rod(Vector3.BACK*.52,Vector3.ZERO,.005,.083,Color.WHITE)
@@ -205,11 +187,11 @@ func recycle(obj,key):
 
 func shoot(p,dir,typ,power,shooter):
 	var enemy=shooter!=null
-	var color={"poison":"93e54a","enemy":"ff5c42","arrow":"ffcf84","fire":"ff7720","frost":"70eaff","magic":"85bbff"}[typ]
+	var color={"poison":"93e54a","enemy":"ff5c42","fire":"ff7720","frost":"70eaff","magic":"85bbff"}[typ]
 	var node=acquire(typ,Color(color))
 	node.position=p
 	if abs(dir.y)<.995: node.look_at(p+dir,U)
-	shots.append({"mesh":node,"v":dir*(10.7 if enemy else 51. if typ=="arrow" else 32.),"type":typ,"power":power,"evil":enemy,"source":shooter,"ttl":3.2})
+	shots.append({"mesh":node,"v":dir*(10.7 if enemy else 32.),"type":typ,"power":power,"evil":enemy,"source":shooter,"ttl":3.2})
 
 func advance_shots(dt,own_dt=-1.):
 	for i in range(shots.size()-1,-1,-1):
@@ -312,7 +294,6 @@ func advance_fields(dt):
 				e[0].queue_free()
 			else: e[0].queue_free()
 			effects.remove_at(j)
-		elif e[2]=="melt": e[0].scale=Vector3.ONE*minf(1.,e[1]*1.6)
 		elif e[2] in ["spark","wave"]: e[0].scale=Vector3.ONE*(1.02-e[1]/e[3])
 
 func beam(a,b):
@@ -324,48 +305,6 @@ func beam(a,b):
 	m.rod(a,dest,.093,.148,Color("ff8056"))
 	m.finish(1.55)
 	effects.append([m,.78,"beam",.78,a,dest])
-
-func obstacle(p,size,dur):
-	if player.position.distance_to(p)<3.: return
-	var m=Model.new()
-	world.add_child(m)
-	m.position=p
-	if world.index==2:
-		for j in 9:
-			var base=Vector3((j-4.)*.434,-.26,sin(j*2.)*.07)
-			var tip=base+U*size.y*(.89+.17*sin(j*3.72))+Vector3((j-4.)*.083,0,0)
-			m.rod(base,tip,.34,.2,world.flora.darkened(.52+.045*(j%3)),5)
-			m.rod(tip,tip+U*.59,.206,.005,world.aura,5)
-		m.finish(.94,true)
-	else:
-		m.rod(-U*.85,U*(size.y-.16),.2,1.61,world.rock.lightened(.08),9)
-		m.rod(U*(size.y-.16),U*size.y,1.61,1.53,world.floor_tint,9)
-		m.finish(0,true)
-		m.ring(U*(size.y-.14),1.6,.038,world.sun,9,true)
-		m.ring(U*(size.y+.02),.73,.026,world.aura,4,true)
-		m.finish(1.35)
-	effects.append([m,dur,"wall",dur])
-
-func ice_step(p):
-	var floe=Model.new()
-	world.add_child(floe)
-	floe.position=Vector3(p.x,-.233,p.z)
-	floe.rod(-U*.046,U*.004,.84,.71,Color("3c9cac"),7)
-	for j in 5:
-		var d=Vector3(sin(j*1.256),0,cos(j*1.256))
-		floe.rod(d*.15+U*.008,d*.64+U*.01,.008,.021,Color("a6fff7"),4)
-	floe.finish(.95,false,.83)
-	effects.append([floe,1.6,"melt",1.6])
-
-func shatter():
-	if world.cover.size()<=6: return
-	var q=world.cover.pop_back()
-	patch(q,2.85,8.,"root")
-	for m in world.panels:
-		if is_instance_valid(m) and m.position.distance_to(q)<1.:
-			spark(q+U,world.sun)
-			m.queue_free()
-			break
 
 func spotted(m):
 	if m.kind not in bag.seen: bag.seen.append(m.kind)

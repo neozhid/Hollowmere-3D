@@ -36,10 +36,6 @@ var marked=null
 var mark_time=0.
 var link_stage=0
 var burst=0.
-var guarding=false
-var draw=false
-var aim=false
-var charge=0.
 var hook_hint=0
 var ring_target=null
 var spell=0.
@@ -55,28 +51,17 @@ var clock=0.
 var bob=0.
 var steps=0.
 var post=0.
-var arrow=0
 var impact_speed=0.
 var hitmark=0.
 var target=null
 var noise=0.
-var land=0.
-var hazard=0.
 var regen=0.
 var timer=0.
-var swinging=false
-var float_platform
 var last_bank=Vector3.ZERO
 var cable
 var hook_cd=0.
 var air_dodge=false
 var air_hook=false
-var windup=0.
-var heavy=0.
-var pending_hit=0.
-var flurry=0
-var next_cut=0.
-var rupture=false
 var absorb_cd=0.
 var sip=0.
 var damage_dir=Vector3.ZERO
@@ -161,8 +146,8 @@ func outfit():
 
 func face(e):
 	if e is InputEventMouseMotion:
-		rotation.y-=e.relative.x*opts.sense*(.57 if aim else 1.)
-		cam.rotation.x=clampf(cam.rotation.x-e.relative.y*opts.sense*(.57 if aim else 1.),-1.5,1.47)
+		rotation.y-=e.relative.x*opts.sense
+		cam.rotation.x=clampf(cam.rotation.x-e.relative.y*opts.sense,-1.5,1.47)
 
 func forward(): return -cam.global_basis.z
 
@@ -231,7 +216,7 @@ func jump_or_dodge(axis):
 			velocity.y=7.58 if first else 5.88
 			impact_speed=0.
 			game.sound("jump")
-	if not Input.is_action_just_pressed("dodge") or dodge_cd>0 or windup>0: return
+	if not Input.is_action_just_pressed("dodge") or dodge_cd>0: return
 	var air=not is_on_floor() or velocity.y>1.
 	if air and (0 not in bag.abilities or air_dodge): return
 	var cost=16 if 6 in bag.abilities else 23
@@ -254,11 +239,11 @@ func move(dt):
 	shell.position.y=shell.shape.height*.5
 	var inp=Input.get_vector("left","right","forward","back")
 	var axis=basis*Vector3(inp.x,0,inp.y)
-	var run=Input.is_action_pressed("run") and stamina>1.5 and not crouch and not guarding and not draw and inp.length()>.1
+	var run=Input.is_action_pressed("run") and stamina>1.5 and not crouch and inp.length()>.1
 	var speed=7.7 if run else 4.8
 	if crouch: speed=2.25
 	if game.world.index==0 and is_on_floor() and game.world.depths.wading(position): speed*=.77
-	if web>0 or cold>0 or guarding or draw or aim or windup>0: speed*=.59
+	if web>0 or cold>0: speed*=.59
 	if run:
 		stamina=maxf(0.,stamina-14.*dt)
 		regen=.53
@@ -318,14 +303,6 @@ func move(dt):
 			if cable.active: cable.reel()
 			velocity=Vector3.ZERO
 			impact_speed=0.
-	if game.world.depths==null and abs(global_position.z-8.)<3.4 and global_position.y<-.19:
-		if 4 in bag.abilities and game.world.index in [1,2,3,5]:
-			if hazard<=0 and is_on_floor():
-				game.ice_step(global_position)
-				hazard=.17
-		elif game.world.index==5 and hazard<=0:
-			hurt(15.,null,"fire")
-			hazard=.9
 	var walk=axis.length()>.05 and is_on_floor()
 	noise=12. if walk and run else 2. if crouch else 6. if walk else 1.5
 	if walk:
@@ -336,20 +313,24 @@ func move(dt):
 	bob=lerpf(bob,.029*sin(steps) if walk and opts.bob else 0.,dt*10)
 	cam.position.y=lerpf(cam.position.y,(.98 if crouch else 1.56)+bob,minf(1.,dt*16))
 	cam.rotation.z=(shake*sin(clock*65.)*.15 if opts.shake else 0.)
-	cam.fov=lerpf(cam.fov,opts.fov+(-24 if aim else 6 if run else 0),minf(1.,dt*11))
+	cam.fov=lerpf(cam.fov,opts.fov+(6 if run else 0),minf(1.,dt*11))
 
 func set_grip(on):
 	view.get_node("Arms/Left/Head").visible=on
 
-func aim_hook(rings_only=false):
+func aim_hook():
 	hook_hint=0
 	ring_target=null
 	var origin=cam.global_position
-	var foe=null if rings_only else game.under_cross(12.,.987)
+	var foe=game.under_cross(12.,.987)
+	var device=game.device(origin,forward(),11.2,.989)
 	var best=.965
 	if foe!=null and origin.distance_to(foe.center())<=12.:
 		best=origin.direction_to(foe.center()).dot(forward())
 		hook_hint=1 if cable.heavy(foe) else -1
+	if device!=null and forward().dot(origin.direction_to(device.p))>=best-.012:
+		best=forward().dot(origin.direction_to(device.p))
+		hook_hint=-1
 	for p in game.world.hooks:
 		var a=origin.direction_to(p).dot(forward())
 		var dist=p.distance_to(origin)
@@ -358,13 +339,10 @@ func aim_hook(rings_only=false):
 			ring_target=p
 			hook_hint=2
 
-func hook(travel):
+func hook():
 	if cable.active or dash>0 or grapple>0: return
-	aim_hook(travel)
+	aim_hook()
 	var pick=ring_target
-	if travel and pick==null:
-		game.toast(game.l("Наведися на кільце в межах 12 м","Aim at a ring within 12 m"),1.)
-		return
 	if pick!=null:
 		if travel_cd>0 or air_hook or stamina<18.: return
 		travel_cd=.78 if 2 in bag.abilities else 1.15
@@ -451,13 +429,12 @@ func fighting(_dt):
 		swap=.145
 		strike=0.
 		game.sound("clash",null,-11.)
-	if Input.is_action_just_pressed("guard"): hook(false)
-	if Input.is_action_just_pressed("grapple") and 2 in bag.abilities: hook(true)
+	if Input.is_action_just_pressed("guard"): hook()
 	if Input.is_action_just_pressed("attack") or (not lamp.visible and Input.is_action_pressed("attack")): attack()
 
 func tick(dt):
 	clock+=dt
-	for prop in ["sip","hook_cd","absorb_cd","shield","flash","shake","heal","cold","web","burn","venom","fury","post","recovery","strike","travel_cd","swap","mark_time","burst","dash","dodge_cd","hitmark","combo_time","slow","spell","absorb","regen","hazard"]:
+	for prop in ["sip","hook_cd","absorb_cd","shield","flash","shake","heal","cold","web","burn","venom","fury","post","recovery","strike","travel_cd","swap","mark_time","burst","dash","dodge_cd","hitmark","combo_time","slow","spell","absorb","regen"]:
 		set(prop,maxf(0.,get(prop)-dt))
 	if venom>0 or burn>0:
 		timer-=dt

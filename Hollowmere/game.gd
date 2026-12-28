@@ -54,7 +54,8 @@ func _ready():
 	add_child(soundscape)
 	soundscape.setup(self)
 	open_page("title")
-	if "photo" in args and "preview" in args: preview()
+	if "photo" in args and "arenas" in args: arena_preview()
+	elif "photo" in args and "preview" in args: preview()
 	elif "photo" in args: pictures()
 	elif "route" in args: test_running=true; await preload("res://route.gd").new().check_path(self)
 	elif "smoke" in args: await get_tree().create_timer(.35).timeout; shutdown()
@@ -122,6 +123,7 @@ func practice_run(b,arena):
 	if b>=3:
 		bag.give(14)
 		bag.equip(14)
+	if arena and b==0: bag.abilities.append(1)
 	if arena:
 		for id in ["west","east","switch_west","switch_east"]:
 			bag.opened.append(str(b)+"/"+id)
@@ -195,8 +197,6 @@ func enter(b,id,heal=true):
 		world=World.new()
 		add_child(world)
 		world.build(b,7296)
-	if world.depths==null and 4 in bag.abilities and b in [1,2,3,5]:
-		world.solid(Vector3(0,-.38,8),Vector3(27,.30,6.7))
 	last_zone=""
 	survey_clock=0.
 	dark_level=0.
@@ -225,7 +225,6 @@ func enter(b,id,heal=true):
 	player.cam.current=true
 	cam=player.cam
 	spawn_population()
-	for trap in world.traps: patch(trap[0],trap[1],86400.,trap[2])
 	settings()
 	state="run"
 	safe_time=2.
@@ -237,22 +236,10 @@ func enter(b,id,heal=true):
 	toast(DB.biomes[b][opts.lang])
 
 func spawn_population():
-	var list=DB.biomes[world.index][10]
-	var points=[Vector2(-2.8,-1.3),Vector2(4.5,-3.3),Vector2(-6.3,-11.),Vector2(6.6,-12.),Vector2(-1,-16.2),Vector2(3,-26.)]
-	if world.depths!=null:
-		points=[]
-		for i in world.monster_sites.size():
-			var site=world.monster_sites[i]
-			var k=key_for("hollow"+str(i))
-			if k not in bag.history: spawn(site[1],site[0],k)
-	for i in points.size():
-		var key=key_for("foe"+str(i))
-		if key in bag.history: continue
-		var x=points[i].x*world.flip
-		var z=points[i].y
-		var m=spawn(list[i%list.size()],world.pos(x,z)+U*.13,key)
-		if i==0: m.asleep=true
-		if i==5 and world.index==0: m.asleep=false
+	for i in world.monster_sites.size():
+		var site=world.monster_sites[i]
+		var k=key_for("hollow"+str(i))
+		if k not in bag.history: spawn(site[1],site[0],k)
 	for i in 7:
 		var m=Model.new()
 		world.add_child(m)
@@ -280,7 +267,7 @@ func check_near():
 	var best=3.1
 	nearby=""
 	focus=null
-	if is_instance_valid(boss):
+	if is_instance_valid(boss) and boss.region>=4:
 		for v in boss.devices:
 			var d=v.p.distance_to(player.cam.global_position)
 			if d<best and clear(player.cam.global_position,v.p):
@@ -292,7 +279,7 @@ func check_near():
 		var rec=world.table[id]
 		if rec.kind=="switch" and world.index==6: continue
 		var p=rec.pos+U*(1.46 if rec.kind in ["bell","gear","switch"] else .74)
-		if rec.kind=="wall": p+=rec.mesh.basis.z*.15 if world.index!=0 else Vector3.LEFT*.15
+		if rec.kind=="wall": p+=rec.mesh.basis.z*.24
 		if rec.kind=="gear": p+=Vector3.BACK*.61
 		if rec.kind=="bell": p+=Vector3.BACK*.21
 		var d=player.cam.global_position.distance_to(p)
@@ -304,25 +291,14 @@ func check_near():
 			nearby=id
 			best=d
 
-func channel():
-	var from=player.cam.global_position
-	for k in ["east","west","crack"]:
-		if not access(k): continue
-		var pos=world.table[k].pos+U*1.42
-		if from.distance_to(pos)<18 and from.direction_to(pos).dot(player.forward())>.991 and clear(from,pos):
-			line(from-U*.22,pos,world.aura,.35)
-			use_object(k)
-			return true
-	return false
-
 func action_hint():
 	if focus!=null:
-		return [l("Зірвати квітку","Sever flower"),l("Перерізати нитку","Cut silk"),l("Повернути призму","Turn prism"),l("Зламати вузол","Sever node"),l("Запалити жаровню","Light brazier"),l("Відкрити шлюз","Open sluice"),l("Замкнути печатку","Bind seal")][world.index]
+		return [l("Запалити жаровню","Light brazier"),l("Відкрити шлюз","Open sluice"),l("Замкнути печатку","Bind seal")][world.index-4]
 	if nearby=="": return ""
 	match world.table[nearby].kind:
 		"switch","align": return world.depths.hint(self,nearby)
 		"camp": return l("Відпочити біля вогню","Rest at fire")
-		"wall": return l("Дослідити тріщину","Examine crack")
+		"wall": return l("Дослідити печатку","Inspect the seal")
 		"chest": return l("Відкрити скриню","Open chest")
 		"gear": return l("Повернути колесо","Turn wheel")
 		"bell": return l("Вдарити у дзвін","Ring bell")
@@ -498,6 +474,27 @@ func travel(b,id):
 	sound("seal")
 	if not in_test: Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 
+func clear_attacks():
+	for e in effects.duplicate():
+		if e[2] in ["beam","line"]:
+			e[0].queue_free()
+			effects.erase(e)
+	for a in fields.duplicate():
+		if a.ttl<60. and a.type!="ice":
+			a.m.queue_free()
+			fields.erase(a)
+	for a in shots: recycle(a.mesh,a.type)
+	shots.clear()
+	for a in mobs.duplicate():
+		if a.summoned:
+			mobs.erase(a)
+			a.dead=true
+			a.queue_free()
+	player.web=0.
+	player.cold=0.
+	player.venom=0.
+	player.burn=0.
+
 func killed(m):
 	mobs.erase(m)
 	bag.kills+=1
@@ -510,18 +507,8 @@ func killed(m):
 		bag.boss_marks.append(b)
 		bag.abilities.append(b)
 		world.table.next.mesh.visible=true
-		for e in effects.duplicate():
-			if e[2] in ["wall","beam"]:
-				e[0].queue_free()
-				effects.erase(e)
-		for a in fields: a.m.queue_free()
-		fields.clear()
-		for a in shots: recycle(a.mesh,a.type)
-		shots.clear()
-		for a in mobs.duplicate():
-			if a.summoned:
-				mobs.erase(a)
-				a.queue_free()
+		if m.arena: m.arena.close()
+		clear_attacks()
 		boss=null
 		env.fog_density=.019 if opts.fog else 0.
 		player.refill()
@@ -549,6 +536,7 @@ func die():
 func objective():
 	var b=world.index
 	if is_instance_valid(boss):
+		if boss.arena: return boss.arena.clue()
 		if boss.wind>0.: return l("Замах · ухилися вбік","Windup · dodge sideways")
 		if boss.warning>0.: return boss.warning_text()
 		if is_instance_valid(boss.pulse_ring): return l("Стрибок через хвилю","Jump over the wave")
@@ -747,10 +735,10 @@ func survey(dt):
 					var tag=d.cells[q].style
 					if world.index>0:
 						if q==d.rest_room: toast(l("Вогнище · тут можна відпочити","Camp · rest here"))
-						if q==d.secret_id: toast(l("Придивись до тріщини","Inspect the fissure"))
+						if q==d.secret_id: toast(l("Знайди печатку сховку","Find the vault seal"))
 						if q==d.relic_room and world.index==3: toast(l("Світла шапка підкидає вгору","The glowing cap propels you upward"))
 						return
-					var titles={"village":["Забуте поселення  ·  запали багаття","Lost village  ·  light the fire"],"wheel":["Стара шахта  ·  колеса рухаються разом","The old mine  ·  the wheels turn together"],"bells":["Святилище  ·  читай іскри при світлі ліхтаря","Shrine  ·  read the sparks by lantern light"],"fork":["Захід — святилище  ·  Схід — шахта","West — shrine  ·  East — mine"],"temple":["Храм коріння","Temple of roots"],"ford":["Перестрибни розрив або знайди обхід вище","Jump the gap or find the upper detour"],"rim":["Розлом  ·  два шляхи до нижнього ярусу","The rift  ·  two routes down"],"vault":["Камінь із тріщиною приховує сховок","A split rock conceals the vault"]}
+					var titles={"village":["Забуте поселення  ·  запали багаття","Lost village  ·  light the fire"],"wheel":["Стара шахта  ·  колеса рухаються разом","The old mine  ·  the wheels turn together"],"bells":["Святилище  ·  читай іскри при світлі ліхтаря","Shrine  ·  read the sparks by lantern light"],"fork":["Захід — святилище  ·  Схід — шахта","West — shrine  ·  East — mine"],"temple":["Храм коріння","Temple of roots"],"ford":["Перестрибни розрив або знайди обхід вище","Jump the gap or find the upper detour"],"rim":["Розлом  ·  два шляхи до нижнього ярусу","The rift  ·  two routes down"],"vault":["За різьбленою печаткою є сховок","A carved seal conceals a vault"]}
 					if tag in titles and (tag!="rim" or q==Vector2i(0,5)): toast(titles[tag][opts.lang],3.)
 			return
 	if survey_clock<=0:
@@ -788,6 +776,47 @@ func trial():
 			player.tick(.016)
 		times.sort()
 		print("PERF ",level," mean fps ",snappedf(1000.*times.size()/times.reduce(func(a,b):return a+b),.1)," p95 ",snappedf(times[117],.1),"ms calls ",Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)," tris ",Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	shutdown()
+
+func arena_preview():
+	test_running=true
+	for b in [3,0,1,2,4,5,6]:
+		practice_run(b,true)
+		await get_tree().physics_frame
+		var wall=world.table.crack
+		player.position=wall.pos+wall.mesh.basis.z*4.28+U*.12
+		player.cam.look_at(wall.pos+U*1.64,U)
+		player.lamp.visible=true
+		player.tick(.016)
+		fades=0.
+		hint_time=0.
+		await snap("passvault"+str(b))
+		open_page("runes")
+		await snap("passlock"+str(b))
+		open_page("")
+		if b>=4: continue
+		player.position=Vector3(0,.18,-45.2)
+		player.lamp.visible=b==3
+		player.cam.look_at(Vector3(0,[2.3,3.6,2.42,3.31][b],-54),U)
+		simulate(.016)
+		if boss==null: continue
+		var steps=[99,101,39,112]
+		for k in steps[b]:
+			boss.tick(.016)
+			if k%20==0: await get_tree().physics_frame
+		hint_time=0.
+		await snap("passboss"+str(b))
+		if b==3:
+			player.position=Vector3(-1.33,.2,-51.6)
+			player.cam.look_at(boss.arena.hearts[0].maw,U)
+			await snap("passpod")
+		if b==2:
+			boss.wave()
+			boss.tick(.25)
+			hint_time=0.
+			await snap("passmirror")
+			open_page("bindings")
+			await snap("passbind")
 	shutdown()
 
 func preview():
@@ -880,7 +909,7 @@ func pictures():
 	player.outfit()
 	player.position=Vector3(0,48.,200.)
 	player.cam.rotation=Vector3.ZERO
-	player.hook(false)
+	player.hook()
 	for j in 11: player.cable.tick(1./60.)
 	check_near()
 	hint_time=0.
