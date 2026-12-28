@@ -11,12 +11,12 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 [assembly: AssemblyTitle("Hollowmere • Встановлення")]
 [assembly: AssemblyProduct("Hollowmere")]
-[assembly: AssemblyVersion(Release.Version+".0.0")]
+[assembly: AssemblyVersion(Release.Version+".0")]
 
 static class Bundle {
     public const string Edition=Release.Version;
     public static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Hollowmere",Edition);
-    public static readonly string[] Files={"Hollowmere.exe","Hollowmere.ico","Game/Hollowmere.exe","Game/Hollowmere.pck","GODOT_LICENSE.txt","START_UA.txt","PROJECT_STATUS.md"};
+    public static readonly string[] Files={"Hollowmere.exe","Hollowmere.ico","Game/Hollowmere.exe","Game/Hollowmere.pck","GODOT_LICENSE.txt","START_UA.txt"};
     public static string Game {get{return Path.Combine(Root,"Hollowmere.exe");}}
     public static bool Exists {
         get {

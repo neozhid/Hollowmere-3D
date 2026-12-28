@@ -2,7 +2,7 @@ $ErrorActionPreference='Stop'
 Set-Location -LiteralPath (Split-Path -Path $PSScriptRoot -Parent)
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $config=Get-Content -LiteralPath 'Hollowmere\project.godot' -Raw
-if ($config -notmatch 'config/version="(\d+\.\d+)\.\d+"') { throw 'Missing version' }
+if ($config -notmatch 'config/version="(\d+\.\d+\.\d+)"') { throw 'Missing version' }
 $edition=$Matches[1]
 $setup="Hollowmere_Setup_$edition.exe"
 $meta="windows\Release.generated.cs"
@@ -15,7 +15,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $dest=Join-Path $PWD 'payload.zip'
 $zip=[System.IO.Compression.ZipFile]::Open($dest,[System.IO.Compression.ZipArchiveMode]::Create)
 try {
-    foreach($key in 'Hollowmere.exe','Hollowmere.ico','Game/Hollowmere.exe','Game/Hollowmere.pck','GODOT_LICENSE.txt','START_UA.txt','PROJECT_STATUS.md'){
+    foreach($key in 'Hollowmere.exe','Hollowmere.ico','Game/Hollowmere.exe','Game/Hollowmere.pck','GODOT_LICENSE.txt','START_UA.txt'){
         $source=Join-Path (Join-Path $PWD 'windows') $key
         [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$source,$key,[System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
     }
