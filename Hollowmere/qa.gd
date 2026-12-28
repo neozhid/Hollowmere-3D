@@ -37,6 +37,7 @@ func run(game):
 	g.use_object("west")
 	await frame()
 	check(not is_instance_valid(g.world.gate),"door removed")
+	check(not g.access("hoard"),"no vault loot through wall")
 	g.use_object("crack")
 	check(g.gui.current=="runes" and not g.gui.puzzle.won,"vault locked")
 	var puz=g.gui.puzzle
@@ -62,11 +63,61 @@ func run(game):
 	check(g.bag.restore(1),"recover backup")
 	g.save()
 	transfer()
+	key_profiles()
+	test_seeds()
 	await controls_and_terrain()
 	await menus()
 	await campaign()
 	print("QA TOTAL ",tests," FAILED ",fails)
 	g.shutdown(0 if fails==0 else 1)
+
+func test_seeds():
+	var a=g.World.new()
+	for b in 7:
+		a.index=b
+		var kinds={}
+		var layouts={}
+		for j in 16:
+			a.rng.seed=9021+j*1147+b*7087
+			a.flip=1 if a.rng.randf()>.5 else -1
+			var d=preload("res://descent.gd").new() if b==0 else preload("res://expedition.gd").new()
+			d.configure(a)
+			check(d.validate() and d.wild.spans.size()>0,"seed topology %d/%d"%[b,j])
+			for span in d.wild.spans: kinds[span.kind]=true
+			layouts[hash(d.wild.rooms.keys())]=true
+			var other=d.get_script().new()
+			other.configure(a)
+			check(other.cells==d.cells and other.wild.spans==d.wild.spans,"repeatable seed %d/%d"%[b,j])
+		if b!=0: check(kinds.size()==5 and layouts.size()>4,"varied terrain %d"%b)
+	a.free()
+
+func key_profiles():
+	var controls=preload("res://controls.gd").new()
+	var key="user://qa_input_%d"%OS.get_process_id()
+	controls.path=key+"_08.cfg"
+	controls.legacy_path=key+"_07.cfg"
+	var old=ConfigFile.new()
+	old.set_value("keys","lamp",KEY_F)
+	old.set_value("keys","special",KEY_R)
+	old.set_value("keys","pack",KEY_B)
+	old.save(controls.legacy_path)
+	controls.setup()
+	check(controls.binds.lamp==KEY_R and controls.binds.pack==KEY_B,"upgrade untouched lamp")
+	old.set_value("keys","lamp",KEY_H)
+	old.set_value("keys","map",KEY_R)
+	old.set_value("keys","special",KEY_M)
+	old.save(controls.legacy_path)
+	controls.setup()
+	check(controls.binds.lamp==KEY_H and controls.binds.map==KEY_R,"custom lamp and R")
+	controls.rebind("lamp",KEY_F)
+	controls.persist()
+	controls.setup()
+	check(controls.binds.lamp==KEY_F and controls.binds.pack==KEY_B,"keep new rebind")
+	old.load(controls.legacy_path)
+	check(old.get_value("keys","lamp")==KEY_H,"0.7 config intact")
+	DirAccess.remove_absolute(controls.path)
+	DirAccess.remove_absolute(controls.legacy_path)
+	g.controls.apply_keys()
 
 func transfer():
 	var old=g.Bag.new()
@@ -117,13 +168,63 @@ func campaign():
 				d.use_switch(g,"switch_east","hit")
 				check(g.access("switch_east"),"dagger cannot close distortion")
 				for id in d.crossings: check(d.in_void(d.point(id)-U*3.),"fall under suspended span")
-			for label in ["west","east"]:
-				g.use_object(label)
-				check(g.access(label),"seal locked "+label)
-				var id="switch_"+label
-				for j in 4:
-					if g.access(id): d.use_switch(g,id,"flash" if b in [3,4] else "hook" if b==6 else "use")
-				check(not g.access(id),"switch "+id)
+			check(d.wild.valid(d) and d.wild.spans.size()>0,"playable seeded spans "+str(b))
+			for span in d.wild.spans:
+				for k in span.route.size():
+					var pos=span.route[k]
+					check(not g.ray(pos+U*.78,pos-U*.3).is_empty(),"landing "+str(pos))
+					check(g.clear(pos+U*.35,pos+U*3.07),"clear landing "+str(pos))
+					if k>0:
+						var prev=span.route[k-1]
+						check(g.clear(prev+U*1.56,pos+U*3.07) and g.clear(pos+U*1.56,prev+U*3.07),"visible rings "+str(pos))
+			# Aim at the front face. A collision inside the old slab hid the prompt.
+			var wall=g.world.table.crack
+			g.player.position=wall.pos+wall.mesh.basis.z*1.63
+			g.player.rotation.y=wall.mesh.rotation.y
+			g.check_near()
+			check(g.nearby=="crack","vault reachable "+str(b))
+			g.player.position=g.world.table.hoard.pos
+			check(not g.access("hoard"),"chest locked from behind")
+			g.use_object("crack")
+			var puzzle=g.gui.puzzle
+			for j in 9:
+				for step in 4:
+					if puzzle.won or puzzle.turns[j]==puzzle.ANSWER[j]: break
+					g.gui.activate("tile/"+str(j))
+			check(g.access("hoard") and g.gui.current=="","vault solves "+str(b))
+			g.use_object("hoard")
+			check(not g.access("hoard"),"vault reward cannot repeat")
+			if b==6:
+				g.player.position=d.viewpoint+Vector3.RIGHT*2.
+				d.align(g)
+				check(not d.passage.ready,"wrong viewpoint")
+				g.player.position=d.viewpoint+U*.04
+				g.player.cam.look_at(d.point(Vector2i.ZERO)+U*1.81-Vector3.BACK*6.2,U)
+				d.align(g)
+			else:
+				var order=["west","east"]
+				if b==4 and d.ice_first()=="east": order.reverse()
+				if b==2:
+					d.use_switch(g,"switch_east","use")
+					check(g.access("switch_east"),"no beam before source")
+				for label in order:
+					var id="switch_"+label
+					g.player.lamp.visible=true
+					if b==3:
+						d.biome_time=1.94 if label=="west" else .66
+						d.use_switch(g,id,"flash")
+						check(g.access(id),"closed pores reject flash")
+						d.biome_time+=1.31
+					for j in 4:
+						if g.access(id): d.use_switch(g,id,"flash" if b in [3,4] else "hook" if b in [1,5] else "use")
+					check(not g.access(id),"switch "+id)
+					if label==order[0]:
+						check(not d.passage.ready and is_instance_valid(g.world.gate),"incomplete crossing stays locked")
+						check(g.bag.restore(2),"reload trial")
+						d.sync(g.bag)
+						check(d.solved(g.bag,label) and not d.passage.ready,"trial persisted")
+			check(d.passage.ready,"physical crossing active "+str(b))
+			g.player.cam.rotation=Vector3.ZERO
 			if b==5:
 				for rec in d.warm_spots.values():
 					check(not rec.heat.visible and rec.glow.visible,"valve cools its circuit")
@@ -316,10 +417,12 @@ func controls_and_terrain():
 	await frame()
 	pl.hook_cd=0.
 	pl.stamina=100.
+	check(g.controls.defaults.lamp==KEY_R and not g.controls.binds.has("special"),"R replaces group pull")
 	var victim=g.spawn(2,pl.position+Vector3(0,0,-3.5),"tether")
 	await frame()
 	pl.cam.look_at(victim.center(),U)
 	pl.hook(false)
+	check(pl.hook_hint==-1,"inward arrows")
 	check(pl.cable.active and victim.hp==victim.top,"no instant hook damage")
 	for j in 8: pl.cable.tick(1./60.)
 	check(victim.hp==victim.top-7 and victim.drag>0,"hook contact and pull")
@@ -340,3 +443,33 @@ func controls_and_terrain():
 	g.patch(pl.position,2.,1.1,"fire")
 	g.advance_fields(.78)
 	check(pl.hp==100,"airborne grapple protected from ground")
+	pl.grapple=0.
+	pl.hook_cd=0.
+	pl.air_hook=false
+	victim.dead=true
+	var heavy=g.spawn(8,pl.position-Vector3.BACK*5.63,"heavy")
+	await frame()
+	var start=pl.position
+	pl.cam.look_at(heavy.center(),U)
+	pl.hook(false)
+	check(pl.hook_hint==1,"outward arrows")
+	for j in 58:
+		await frame()
+		pl.tick(1./60.)
+	check(pl.position.distance_to(start)>2.8 and pl.position.distance_to(heavy.position)<2.25 and heavy.drag<=0.,"heavy pulls player into melee")
+	check(not pl.cable.active and pl.grapple==0.,"hook releases after contact")
+	pl.position=start
+	pl.velocity=Vector3.ZERO
+	pl.stamina=100.
+	pl.hook_cd=0.
+	var obstacle=g.world.solid(start-Vector3.BACK*2.9+U*1.2,Vector3(3.,3.,.55))
+	await frame()
+	pl.cam.look_at(heavy.center(),U)
+	var before=heavy.hp
+	pl.hook(false)
+	check(pl.hook_hint==0,"wall occludes heavy target")
+	for j in 48:
+		await frame()
+		pl.tick(1./60.)
+	check(heavy.hp==before and pl.position.distance_to(start)<.5 and not pl.cable.active,"wall blocks pull")
+	obstacle.queue_free()

@@ -18,8 +18,8 @@ var slot=1
 var kills=0
 var elapsed=0.
 var deaths=0
-var slot_prefix="run07"
-var previous_prefix="run"
+var slot_prefix="run08"
+var previous_prefix="run07"
 const FIELDS=["stacks","equipped","belt","notes","seen","abilities","boss_marks","clues","opened","visited","history","seed_value","weapon","camp","slot","kills","elapsed","deaths"]
 
 func start(k,id,seed_number):
@@ -137,9 +137,10 @@ func parse(path):
 func read_slot(i):
 	var data=parse(filename(i))
 	if data.is_empty(): data=parse(filename(i)+".bak")
-	if data.is_empty() and (slot_prefix=="run07" or previous_prefix!="run"):
-		# Import an earlier journey only until this build has its own save.
-		var legacy="user://%s_%s.hms"%[previous_prefix,i]
+	var imports=[previous_prefix,"run"] if slot_prefix=="run08" else [previous_prefix] if previous_prefix!="run07" else []
+	for prefix in imports:
+		if not data.is_empty(): break
+		var legacy="user://%s_%s.hms"%[prefix,i]
 		data=parse(legacy)
 		if data.is_empty(): data=parse(legacy+".bak")
 	return data

@@ -1,21 +1,27 @@
 extends RefCounted
-var defaults={"forward":KEY_W,"back":KEY_S,"left":KEY_A,"right":KEY_D,"run":KEY_SHIFT,"crouch":KEY_CTRL,"jump":KEY_SPACE,"dodge":KEY_Q,"use":KEY_E,"lamp":KEY_F,"pack":KEY_TAB,"map":KEY_M,"special":KEY_R,"grapple":KEY_G,"slow":KEY_T,"absorb":KEY_C,"journal":KEY_J,"slot1":KEY_1,"slot2":KEY_2,"slot3":KEY_3,"slot4":KEY_4,"slot5":KEY_5,"attack":-1,"guard":-2}
+var defaults={"forward":KEY_W,"back":KEY_S,"left":KEY_A,"right":KEY_D,"run":KEY_SHIFT,"crouch":KEY_CTRL,"jump":KEY_SPACE,"dodge":KEY_Q,"use":KEY_E,"lamp":KEY_R,"pack":KEY_TAB,"map":KEY_M,"grapple":KEY_G,"slow":KEY_T,"absorb":KEY_C,"journal":KEY_J,"slot1":KEY_1,"slot2":KEY_2,"slot3":KEY_3,"slot4":KEY_4,"slot5":KEY_5,"attack":-1,"guard":-2}
 var binds={}
 var prefs={"lang":0,"fov":77.,"sense":.0026,"bob":true,"shake":true,"preset":1,"scale":.88,"fog":true,"shadow":true,"light":true,"dust":true,"aa":true,"distance":57.,"music":.57,"sfx":.73,"full":false,"fps":false}
 var presets=[[.68,false,false,false,false,false,39.],[.88,true,true,true,true,true,57.],[1.,true,true,true,true,true,79.],[1.1,true,true,true,true,true,105.]]
-var path="user://settings.cfg"
+var path="user://settings08.cfg"
+var legacy_path="user://settings.cfg"
 
 func setup(testing=false):
 	binds=defaults.duplicate()
 	var cfg=ConfigFile.new()
-	if not testing and cfg.load(path)==OK:
+	if not testing and (cfg.load(path)==OK or cfg.load(legacy_path)==OK):
 		for k in prefs: prefs[k]=cfg.get_value("options",k,prefs[k])
 		for k in defaults: binds[k]=cfg.get_value("keys",k,defaults[k])
+		# In 0.7 an untouched layout saved F and R explicitly. Don't steal
+		# a rebound R or change a different lamp key.
+		if not cfg.has_section_key("options","key_revision") and binds.lamp==KEY_F and cfg.get_value("keys","special",KEY_R)==KEY_R and binds.find_key(KEY_R)==null:
+			binds.lamp=KEY_R
 	apply_keys()
 
 func persist():
 	var cfg=ConfigFile.new()
 	for k in prefs: cfg.set_value("options",k,prefs[k])
+	cfg.set_value("options","key_revision",8)
 	for k in binds: cfg.set_value("keys",k,binds[k])
 	cfg.save(path)
 

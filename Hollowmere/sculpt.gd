@@ -30,6 +30,16 @@ func tri(a:Vector3,b:Vector3,c:Vector3,t:Color):
 	else:
 		for i in 3: colors.append(t)
 
+# Every walkable triangle faces up, even on mirrored tunnel halves.
+# Back-facing triangles receive the opposite normal offset in shadow maps.
+func floor_tri(a,b,c,t):
+	if (b-a).cross(c-a).y<0.: tri(a,c,b,t)
+	else: tri(a,b,c,t)
+
+func floor_quad(a,b,c,d,t):
+	floor_tri(a,b,c,t)
+	floor_tri(a,c,d,t)
+
 func quad(a,b,c,d,t):
 	tri(a,b,c,t)
 	tri(a,c,d,t)
@@ -91,11 +101,11 @@ func gem(p:Vector3,size:Vector3,col:Color,n=7,noise=.0):
 			quad(rings[k][i],rings[k+1][i],rings[k+1][j],rings[k][j],tint)
 		tri(rings[3][i],p+size.y*U,rings[3][j],col)
 
-func ring(p:Vector3,r:float,w:float,col:Color,n=16,flat=false):
-	var old=p+r*X
+func ring(p:Vector3,r:float,w:float,col:Color,n=16,flat=false,right=X):
+	var old=p+r*right
 	for i in range(1,n+1):
 		var a=i*TAU/n
-		var q=p+r*(X*cos(a)+(Z if flat else U)*sin(a))
+		var q=p+r*(right*cos(a)+(Z if flat else U)*sin(a))
 		rod(old,q,w,w,col,5)
 		old=q
 

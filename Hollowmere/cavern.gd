@@ -283,12 +283,13 @@ func add_light(p,col,r,e,fire=false):
 	add_child(o)
 	o.position=p
 	o.light_color=col
+	e*=.75 if not fire else .88
 	o.light_energy=e
 	o.omni_range=r
 	o.omni_attenuation=1.22
 	o.distance_fade_enabled=true
-	o.distance_fade_begin=27
-	o.distance_fade_length=12
+	o.distance_fade_begin=18
+	o.distance_fade_length=19
 	lights.append([o,e,fire])
 	return o
 
@@ -477,11 +478,12 @@ func ruin(p,h):
 	panels.append(m)
 	cover.append(p)
 
-func anchor(p):
-	ring(p,.41,.084,ORN)
+func anchor(p,right=X):
+	ring(p,.41,.084,ORN,16,false,right)
 	rod(p+U*.4,p+U*6,.037,.037,ASH,5)
 	finish()
 	gem(p,Vector3(.115,.25,.125),GOLD,4)
+	ring(p,.375,.019,Color("ffc666"),12,false,right)
 	finish(1.5)
 	hooks.append(p)
 
@@ -489,10 +491,10 @@ func pickup(id,p,type):
 	var m=mark(id,"item",p)
 	table[id]["item"]=type
 	if type==16:
-		m.box(U*.25,Vector3(.48,.13,.32),GOLD,.33)
+		m.box(U*.07,Vector3(.48,.13,.32),GOLD,.33)
 	else:
-		m.gem(U*.33,Vector3(.16,.24,.16),Color(DB.items[type][4]),5)
-		m.rod(U*.47,U*.63,.073,.085,GOLD,6)
+		m.gem(U*.235,Vector3(.16,.24,.16),Color(DB.items[type][4]),5)
+		m.rod(U*.39,U*.52,.073,.085,GOLD,6)
 	m.finish(1.26)
 
 func dress():

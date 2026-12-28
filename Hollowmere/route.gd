@@ -8,12 +8,11 @@ var trace_y=100.
 func frame():
 	await g.get_tree().physics_frame
 	var before=p.position
-	p.move(1./60)
+	p.tick(1./60)
+	if g.world.index>0: g.world.depths.mechanisms(g,1./60.)
 	if g.world.index==0 and (p.hp<=0 or before.distance_to(p.position)>1.2) and trace_y>0:
 		print("FALL ",before," to ",p.position," vel ",p.velocity," hp ",p.hp)
 		if p.hp<=0: trace_y=-1
-	p.dash=0.
-	p.grapple=0.
 	g.check_near()
 
 func walk(x,z,tolerance=.52):
@@ -31,7 +30,8 @@ func walk(x,z,tolerance=.52):
 	for j in 10: await frame()
 	if Vector2(end.x-p.position.x,end.z-p.position.z).length()>tolerance+.38:
 		errors.append("walk "+str(end)+" stuck at "+str(p.position))
-		print(errors.back())
+		print(errors.back()," from ",start)
+		for i in p.get_slide_collision_count(): print(p.get_slide_collision(i).get_normal(),p.get_slide_collision(i).get_collider().get_parent().position)
 		return false
 	return true
 
@@ -45,10 +45,36 @@ func use(id):
 		return
 	g.interact()
 
+func cross_span(span,dest):
+	var path=span.route.duplicate()
+	if span.ids[0]==dest: path.reverse()
+	for j in range(1,path.size()):
+		for wait in 140:
+			if p.travel_cd<=0. and p.stamina>=19. and p.is_on_floor() and not p.air_hook and not p.cable.active: break
+			await frame()
+		var origin=p.position
+		var goal=path[j]
+		p.cam.look_at(goal+Vector3.UP*3.07,Vector3.UP)
+		p.hook(false)
+		for t in 100:
+			await frame()
+			if t>16 and p.is_on_floor() and not p.cable.active: break
+		p.cam.rotation=Vector3.ZERO
+		if p.position.distance_to(goal)>1.92:
+			errors.append("crossing "+str(origin)+" #"+str(j)+" "+str(p.position)+" vs "+str(goal))
+			print(errors.back())
+			return false
+	return true
+
 func follow(seq):
+	var d=g.world.depths
+	var prev=null
 	for s in seq:
+		var id=Vector2i(s[0],s[1])
+		if id in d.wild.rooms and prev in d.wild.rooms[id].ids:
+			if not await cross_span(d.wild.rooms[id],id): return false
 		if not await walk(s[0]*18.,s[1]*18.): return false
-		print("WALKED ",p.position)
+		prev=id
 		if p.hp<=0: return false
 	return true
 func grotto():
@@ -126,44 +152,88 @@ func itinerary(d,src,dest):
 
 func expedition():
 	var d=g.world.depths
+	print("ENTER ",d.chapter)
 	var here=d.HOME
 	p.shield=5000.
-	for label in ["west","east"]:
-		var dest=d.wing[label]
+	var order=["west","east"] if d.chapter!=6 else []
+	if d.chapter==4 and d.ice_first()=="east": order.reverse()
+	for label in order:
+		var dest=d.trial_room(label)
 		if not await follow(itinerary(d,here,dest)): return false
 		var id="switch_"+label
 		var pos=g.world.table[id].pos
-		await walk(pos.x,pos.z+1.66)
-		if d.chapter in [3,4]:
-			p.lamp.visible=true
-			p.mp=100.
-			p.recovery=0. # Movement harness advances move() only.
-			p.rotation.y=0.
-			p.light_pulse()
-		elif d.chapter==6:
-			p.rotation.y=0.
-			p.hook_cd=0.
-			p.stamina=100.
+		if d.chapter in [1,5]:
+			for j in 100:
+				if p.stamina>=9 and p.hook_cd<=0. and not p.cable.active: break
+				await frame()
+			p.cam.look_at(pos+Vector3.UP*1.48,Vector3.UP)
 			p.hook(false)
-			for j in 48: p.cable.tick(1./60.)
+			for j in 65: await frame()
+		elif d.chapter in [3,4]:
+			p.lamp.visible=true
+			p.cam.look_at(pos+Vector3.UP*1.48,Vector3.UP)
+			while not d.inhale(label): d.biome_time+=.1
+			p.light_pulse()
 		else:
+			await walk(pos.x,pos.z+1.66)
 			for j in 4:
 				if not g.access(id): break
 				use(id)
+		p.cam.rotation=Vector3.ZERO
 		var center=d.point(dest)
 		await walk(center.x,center.z)
-		await walk(center.x,center.z-1.8)
-		use(label)
-		if g.access(label):
-			errors.append("trial locked "+label+" in "+str(d.chapter))
+		if g.access(id):
+			errors.append("trial locked "+id+" in "+str(d.chapter))
 			print(errors.back())
+			return false
 		here=dest
 	if not await follow(itinerary(d,here,Vector2i.ZERO)): return false
+	if d.chapter==6:
+		await walk(d.viewpoint.x,d.viewpoint.z,.24)
+		p.cam.look_at(Vector3(0.,1.8,-6.21),Vector3.UP)
+		g.check_near()
+		if g.nearby!="alignment": return false
+		g.interact()
+		p.cam.rotation=Vector3.ZERO
+		await walk(0,0)
+	if not d.passage.ready: return false
+	if d.chapter==1:
+		await walk(0,-11.05)
+		for j in 130: await frame()
+		if p.position.y>.45: print("lift failed ",p.position); return false
 	return await walk(0,-17.)
+func spans():
+	var tested=0
+	for chapter in 7:
+		g.practice_run(chapter,false)
+		p=g.player
+		p.shield=500.
+		await frame()
+		for span in g.world.depths.wild.spans:
+			p.position=span.route.front()+Vector3.UP*.1
+			p.velocity=Vector3.ZERO
+			p.stamina=100.
+			for j in 14: await frame()
+			var start=p.position
+			p.position.y-=7.
+			await frame()
+			if p.position.distance_to(start)>.38:
+				errors.append("unsafe return "+str(start))
+			p.hp=100.
+			for index in [1,0]:
+				p.lamp.visible=index==0
+				if not await cross_span(span,span.ids[index]): break
+				tested+=1
+		print("CROSSED ",chapter," total ",tested," errors ",errors.size())
+	print("SPANS: ",tested," directions, ",errors.size()," failures")
+	g.shutdown(0 if errors.is_empty() else 1)
 
 func check_path(game):
 	g=game
 	g.new_game(2,2,232 if "ford" in g.args else 7296)
+	if "spans" in g.args:
+		await spans()
+		return
 	if "short" in g.args: stamp=2
 	var sequence=[0] if stamp==2 else [0,1,0,2,3,4,5,6]
 	if "chapters" in g.args:
@@ -175,7 +245,9 @@ func check_path(game):
 	if "later" in g.args:
 		sequence=range(4,g.World.EXPANDED+1)
 		stamp=3
-	for b in sequence:
+	for n in sequence.size():
+		var b=sequence[n]
+		if sequence.size()==8: stamp=n
 		if b>g.World.EXPANDED: continue
 		var w
 		if stamp==2:

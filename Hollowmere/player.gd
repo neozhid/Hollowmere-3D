@@ -40,12 +40,15 @@ var guarding=false
 var draw=false
 var aim=false
 var charge=0.
-var special=0.
+var hook_hint=0
+var ring_target=null
 var spell=0.
 var dash=0.
 var dodge_cd=0.
 var launch=Vector3.ZERO
 var grapple=0.
+var flight_time=0.
+var flight_lift=0.
 var jump_count=0
 var grace=.18
 var clock=0.
@@ -269,10 +272,22 @@ func move(dt):
 		if impact_speed>13.6: hurt((impact_speed-12.)*4.)
 		impact_speed=0.
 	jump_or_dodge(axis)
-	if grapple>0:
-		velocity=launch*16.
+	var flying=grapple>0.
+	if flying and Input.is_action_just_pressed("jump"):
+		grapple=0.
+		cable.pause=0.
+		velocity=launch*6.+U*2.5
+		flying=false
+	if flying:
+		# Sample a shallow arc so the capsule clears the lip of higher islands.
+		var step=minf(grapple,dt)
+		velocity=launch*(16.*step/dt)
+		if flight_time>0. and flight_lift>0.:
+			var from=grapple/flight_time
+			var to=(grapple-step)/flight_time
+			velocity.y+=4.*flight_lift*(to*(1.-to)-from*(1.-from))/dt
+		grapple-=step
 		impact_speed=0.
-		if grapple<=dt: velocity.y=minf(velocity.y,1.12)
 	elif dash>0:
 		velocity.x=launch.x*15
 		velocity.z=launch.z*15
@@ -284,15 +299,23 @@ func move(dt):
 		velocity.y-=19.8*dt
 	impact_speed=maxf(impact_speed,-velocity.y)
 	move_and_slide()
+	if flying and (grapple<=0. or is_on_wall() or is_on_ceiling()):
+		grapple=0.
+		cable.pause=0.
+		velocity=Vector3.ZERO
+		impact_speed=0.
 	if game.world.depths!=null and is_on_floor() and global_position.z> -9 and not game.world.depths.on_bridge(position):
 		var id=game.world.depths.locate(position)
-		if id in game.world.depths.cells and position.distance_to(game.world.depths.point(id))<2.25: last_bank=position+U*.24
+		var bank=game.world.depths.wild.footing(position)
+		if bank!=null: last_bank=bank
+		elif id in game.world.depths.cells and position.distance_to(game.world.depths.point(id))<2.25: last_bank=position+U*.24
 	if global_position.y< -3.2 or game.world.near_pit(position):
 		hurt(30,null,"fall",true)
 		if hp>0:
 			global_position=last_bank
 			dash=0.
 			grapple=0.
+			if cable.active: cable.reel()
 			velocity=Vector3.ZERO
 			impact_speed=0.
 	if game.world.depths==null and abs(global_position.z-8.)<3.4 and global_position.y<-.19:
@@ -318,24 +341,33 @@ func move(dt):
 func set_grip(on):
 	view.get_node("Arms/Left/Head").visible=on
 
+func aim_hook(rings_only=false):
+	hook_hint=0
+	ring_target=null
+	var origin=cam.global_position
+	var foe=null if rings_only else game.under_cross(12.,.987)
+	var best=.965
+	if foe!=null and origin.distance_to(foe.center())<=12.:
+		best=origin.direction_to(foe.center()).dot(forward())
+		hook_hint=1 if cable.heavy(foe) else -1
+	for p in game.world.hooks:
+		var a=origin.direction_to(p).dot(forward())
+		var dist=p.distance_to(origin)
+		if a>best and dist<=12. and dist>2.1 and game.clear(origin,p):
+			best=a
+			ring_target=p
+			hook_hint=2
+
 func hook(travel):
 	if cable.active or dash>0 or grapple>0: return
-	var origin=cam.global_position
-	var pick=null
-	var best=.965
-	if travel or game.under_cross(12.,.964)==null:
-		for p in game.world.hooks:
-			var a=origin.direction_to(p).dot(forward())
-			var dist=p.distance_to(origin)
-			if a>best and dist<=12. and dist>1.7 and game.clear(origin,p):
-				best=a
-				pick=p
+	aim_hook(travel)
+	var pick=ring_target
 	if travel and pick==null:
 		game.toast(game.l("Наведися на кільце в межах 12 м","Aim at a ring within 12 m"),1.)
 		return
 	if pick!=null:
 		if travel_cd>0 or air_hook or stamina<18.: return
-		travel_cd=3.6
+		travel_cd=.78 if 2 in bag.abilities else 1.15
 		stamina-=18.
 	else:
 		if hook_cd>0 or stamina<9.: return
@@ -401,14 +433,6 @@ func attack(_power=0.):
 	game.sweep(data[3],amount*(1.28 if combo==2 else 1.),.075,true)
 	game.sound("knives",null,-3.)
 
-func speciality():
-	if special>0 or recovery>0 or stamina<20 or cable.active or dash>0: return
-	special=6.
-	stamina-=20.
-	regen=.69
-	game.sound("special")
-	cable.cast(2,12.*bag.power())
-
 func fighting(_dt):
 	if Input.is_action_just_pressed("slow") and 3 in bag.abilities and spell<=0:
 		slow=3.
@@ -426,12 +450,11 @@ func fighting(_dt):
 		game.sound("clash",null,-11.)
 	if Input.is_action_just_pressed("guard"): hook(false)
 	if Input.is_action_just_pressed("grapple") and 2 in bag.abilities: hook(true)
-	if Input.is_action_just_pressed("special"): speciality()
 	if Input.is_action_just_pressed("attack") or (not lamp.visible and Input.is_action_pressed("attack")): attack()
 
 func tick(dt):
 	clock+=dt
-	for prop in ["sip","hook_cd","absorb_cd","shield","flash","shake","heal","cold","web","burn","venom","fury","post","recovery","strike","travel_cd","swap","mark_time","burst","dash","dodge_cd","grapple","hitmark","combo_time","special","slow","spell","absorb","regen","hazard"]:
+	for prop in ["sip","hook_cd","absorb_cd","shield","flash","shake","heal","cold","web","burn","venom","fury","post","recovery","strike","travel_cd","swap","mark_time","burst","dash","dodge_cd","hitmark","combo_time","slow","spell","absorb","regen","hazard"]:
 		set(prop,maxf(0.,get(prop)-dt))
 	if venom>0 or burn>0:
 		timer-=dt
@@ -443,6 +466,7 @@ func tick(dt):
 	move(dt)
 	if hp<=0: return
 	cable.tick(dt)
+	aim_hook()
 	fighting(dt)
 	lamp.light_energy=1.75+burst*10.
 	for i in 5:

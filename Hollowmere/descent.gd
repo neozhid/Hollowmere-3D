@@ -23,6 +23,7 @@ const STEP=18.
 var w
 var cells={}
 var routes=[]
+var wild=preload("res://wilds.gd").new()
 var rng=RandomNumberGenerator.new()
 var order=[]
 var path_side=1
@@ -90,6 +91,7 @@ func configure(world):
 		if s==f: link(Vector2i(s,1),Vector2i(0,1))
 	# The old hall starts at z = -18. This is a single, seamless world.
 	cells[Vector2i.ZERO].doors[N]=2.18
+	wild.plan(self,0,rng)
 	order=[[0,2,1],[1,0,2],[2,0,1],[1,2,0],[2,1,0]][rng.randi_range(0,4)]
 
 func validate():
@@ -104,7 +106,7 @@ func validate():
 			if not seen.has(b):
 				seen[b]=true
 				fringe.append(b)
-	return seen.size()==cells.size()
+	return seen.size()==cells.size() and wild.valid(self)
 
 func point(id):
 	return Vector3(id.x*STEP,cells[id].h,id.y*STEP)
@@ -135,6 +137,7 @@ func elevation(x,z):
 	if c.style=="ford" and absf(rel.z)<2.9 and (absf(rel.x)>1.35 or absf(rel.z)<1.): return c.h-.94
 	return c.h+edge(id,d)*clampf((v-3.5)/5.5,0.,1.) if d in c.doors else c.h
 func in_void(p):
+	if locate(p) in wild.rooms: return wild.fallen(self,p)
 	if p.z<=44.9 or p.z>=99. or absf(p.x)>=46.: return false
 	var ground=elevation(p.x,p.z) if locate(p) in cells else 10.
 	return p.y<ground-2.3
@@ -158,12 +161,22 @@ func build():
 	for id in cells:
 		var p=point(id)
 		var c=cells[id]
+		if id in wild.rooms:
+			wild.build(self,id)
+			continue
 		var m=part(p)
 		if c.style=="bridge": bridge(m,id)
 		else: room(m,id)
 		embellish(id,m)
 		m.finish()
-	# Mouth joining the old shrine and boss area.
+	mouth_to_arena()
+	rift()
+	quests()
+	paths()
+	a.finish()
+
+func mouth_to_arena():
+	var a=w.get_ref()
 	var gatehouse=part(Vector3(0.,0.,-9.))
 	gatehouse.quad(Vector3(-2.18,0,0),Vector3(2.18,0,0),Vector3(a.span(-18,1),0,-9),Vector3(a.span(-18,-1),0,-9),FLOOR)
 	for s in [-1,1]:
@@ -175,10 +188,6 @@ func build():
 	gatehouse.box(Vector3(0,5.1,-4.5),Vector3(24.,1.,9.2),ROCK)
 	gatehouse.box(Vector3(0,-.53,-9.),Vector3(23.,1.,.54),ROCK)
 	gatehouse.finish(0,true)
-	rift()
-	quests()
-	paths()
-	a.finish()
 	
 func tint(rock):
 	return rock.lightened(rng.randf_range(.005,.086))
@@ -188,7 +197,7 @@ func face_strip(m,a,b,top_a,top_b,col):
 	var prev_a=a
 	var prev_b=b
 	for f in [.26,.68,1.]:
-		var bend=Vector3(.96,1,.96) if f==.68 else Vector3(1.024,1,1.024) if f==.26 else Vector3.ONE
+		var bend=Vector3(.96,1,.96) if f==.68 else Vector3(1.024,1,1.024) if f==.26 else Vector3(.88,1,.88)
 		var u=a.lerp(top_a,f)*bend
 		var v=b.lerp(top_b,f)*bend
 		m.quad(prev_a,prev_b,v,u,tint(col))
@@ -199,24 +208,18 @@ func room(m,id):
 	var c=cells[id]
 	var cave=w.get_ref()
 	var r=c.r
-	var h=11.7 if r>=7.5 else 7.2 if r>=6 else 5.2
+	var h=(11.7 if r>=7.5 else 7.8 if r>=6 else 5.9)+rand_size(.0,1.95)
 	var abyss=c.style=="rim"
 	var src=cave.rock.darkened(.28) if dark(m.position) else cave.rock
 	var floor_col=cave.floor_tint.darkened(.28) if dark(m.position) else cave.floor_tint
 	if c.style in ["rails","lift","wheel"]: floor_col=Color("96745b")
 	var inner=3.5
-	var apex=U*(h+2.2)
+	var apex=Vector3(rand_size(-1.8,1.8),h+rand_size(1.3,4.6),rand_size(-1.8,1.8))
 	if c.style=="ford": ford(m)
 	else:
-		for i in 4:
-			var v=axis([N,E,S,W][i])
-			var side=v.cross(U)
-			var middle=v*inner
-			for sign1 in [-1,1]:
-				var end=middle+side*inner*sign1
-				var pivot=middle+side*sign1*c.doors.get([N,E,S,W][i],1.58)
-				m.tri(Vector3.ZERO,middle,pivot,floor_col)
-				m.tri(Vector3.ZERO,pivot,end,floor_col.darkened(.029))
+		# The four flat sectors are one continuous patch, without a radial
+		# fan of mirrored shadow casters meeting at the room origin.
+		m.floor_quad((-X-Z)*inner,(-X+Z)*inner,(X+Z)*inner,(X-Z)*inner,floor_col)
 	for dir in [N,E,S,W]:
 		var d=axis(dir)
 		var side=d.cross(U)
@@ -236,37 +239,42 @@ func room(m,id):
 			var q=jamb+v*half
 			var post=mouth+v*half
 			var corner=(d+v)*maxf(3.74,r*.756)
-			var bend=d*maxf(3.92,width*rand_size(.84,.97))+v*lerpf(half,corner.dot(v),.62)
+			var bend=d*maxf(3.92,width*rand_size(.88,1.01))+v*maxf(3.57,lerpf(half,corner.dot(v),.67))
 			var rim=[q,bend,corner]
-			m.quad(root,near,q,jamb,floor_col)
-			m.tri(start,near,q,floor_col.darkened(.034))
+			m.floor_quad(root,near,q,jamb,floor_col)
+			m.floor_tri(start,near,q,floor_col)
 			for i in 2:
 				var a=rim[i]
 				var b=rim[i+1]
-				m.tri(start,a,b,floor_col.darkened(.045+.03*i))
+				m.floor_tri(start,a,b,floor_col.darkened(.028+.023*i))
 				var ta=a+U*(h-a.y)
 				var tb=b+U*(h-b.y)
+				# A shared uneven roof edge across both halves of a sector.
+				if i==0: tb+=U*(.63*sin(b.x)-.45*cos(b.z))
+				else: ta+=U*(.63*sin(a.x)-.45*cos(a.z))
 				if not ledge: face_strip(m,a,b,ta,tb,src)
-				if not abyss: m.tri(ta,tb,apex,tint(src))
+				if not abyss: m.tri(ta*Vector3(.88,1,.88),tb*Vector3(.88,1,.88),apex,tint(src))
 				else: m.quad(a,b,b-U*34.,a-U*34.,src)
-			var ceiling=q+U*(h-q.y)
-			var crown=jamb+U*(h-jamb.y)
+			var ceiling=q*Vector3(.88,0,.88)+U*h
+			var crown=jamb*Vector3(.88,0,.88)+U*h
 			if open:
-				m.quad(jamb,q,post,mouth,floor_col.lightened(.023))
+				m.floor_quad(jamb,q,post,mouth,floor_col)
 				if not bridge_end:
 					# Uniform opening at the boundary, even for dissimilar room heights.
 					var lip=post+U*3.85
 					var top=mouth+U*4.16
-					var low=q.lerp(ceiling,.26)*Vector3(1.024,1,1.024)
-					var high=q.lerp(ceiling,.68)*Vector3(.96,1,.96)
+					var low=q.lerp(q+U*(h-q.y),.26)*Vector3(1.024,1,1.024)
+					var high=q.lerp(q+U*(h-q.y),.68)*Vector3(.96,1,.96)
 					m.tri(post,q,low,src)
 					m.tri(post,low,lip,src)
 					m.tri(lip,low,high,src)
 					m.tri(lip,high,ceiling,src)
 					m.quad(ceiling,lip,top,crown,src)
-					var arch=post+v*.28
-					m.rod(arch-U*.33,arch+U*3.45,.344,.38,tint(src),7)
-					m.rod(arch+U*3.48,top,.54,.31,tint(src),7)
+					if dir==E or dir==N:
+						var arch=post+v*.33
+						m.rod(arch-U*.33,arch+U*3.45,.356,.51,tint(src),6)
+						m.rod(arch+U*3.48,top,.56,.31,tint(src),6)
+						m.gem(arch+U*3.45,Vector3(.72,.82,.8),tint(src),6,.24)
 				if abyss: m.quad(q,post,post-U*34.,q-U*34.,src)
 			elif not ledge:
 				face_strip(m,jamb,q,crown,ceiling,src)
@@ -279,7 +287,43 @@ func room(m,id):
 					m.rod(corner*.88+U*(h+.89),corner*.81+U*(h-rand_size(1.1,3.21)),.91,.04,tint(src))
 			if not ledge and r>5.6 and c.style not in ["wheel","bells","village"]:
 				m.gem(bend*.968+U*.88,Vector3(.92,rand_size(1.66,3.82),.72),tint(src),6,.23)
+			if not ledge and not abyss:
+				strata(m,corner,bend,v,h,src,cave)
 	m.finish(0,true)
+
+func strata(m,corner,bend,v,h,src,cave):
+	# Broken shelves follow the wall foot rather than the path grid.
+	var root=bend.lerp(corner,.42)
+	var scarp=root*.956
+	var mineral=src.lerp(cave.floor_tint,.26)
+	var depth=rand_size(.31,.72)
+	var y=rand_size(.7,1.57)
+	for j in 3:
+		var shelf=scarp+U*y
+		m.gem(shelf,Vector3(depth+.28,rand_size(.18,.53),depth+.31),mineral.darkened(.08*j),5,.24)
+		y+=rand_size(.42,1.3)
+	for j in 5:
+		var p=root*rand_size(.74,.94)+v*rand_size(-.26,.36)
+		var size1=rand_size(.08,.36)
+		m.gem(p+U*.027,Vector3(size1*1.56,size1*.64,size1),mineral.lerp(src,rng.randf()),5,.36)
+	var start=root*.82+U*(h+.64)
+	for i in 3:
+		var tip=start+v*rand_size(-.86,.86)
+		var len1=rand_size(1.15,h*.49)
+		m.rod(tip,tip-U*len1-v*rand_size(.03,.31),len1*.18,.013,tint(src),5)
+	if cave.index in [0,1,3] and rng.randf()<.62:
+		var prev=start
+		for j in 6:
+			var next=prev-U*(h*.123)+v*rand_size(-.33,.38)
+			m.rod(prev,next,.13-.018*j,.113-.018*j,BARK.lerp(src,.43),5)
+			if j%2: m.rod(next,next-U*.65-v*.28,.039,.006,cave.flora.darkened(.24),4)
+			prev=next
+	else:
+		var q=scarp*.96+U*.22
+		for j in 3:
+			var t=q+U*rand_size(.34,.89)+v*(j-1)*.31
+			m.rod(q,t,.116,.034,cave.flora.lerp(src,.52),5)
+			m.rod(t,t+U*.122,.045,.005,cave.aura,4)
 
 func water(m,rx,rz,y,color):
 	var mat=ShaderMaterial.new()
@@ -641,6 +685,8 @@ func quests():
 	a.camp(Vector3(2.47,48.,202.6),"home")
 	a.camp(Vector3(-2.01,32.,108.),"village")
 	a.pickup("journal",Vector3(1.31,48.,199.46),16)
+	wild.lesson=Vector3(0,51.16,195.31)
+	a.anchor(wild.lesson)
 	a.chest("ford",Vector3(-2.67,48.,195.58))
 	a.chest("cache",point(Vector2i(path_side,9))-X*2.42)
 	a.chest("canopy",point(Vector2i(path_side,0))+Z*2.3)
@@ -698,6 +744,7 @@ func quests():
 	door.finish(1.52)
 	for s in [-1,1]: a.box(q+X*3.86+U*1.72+Z*2.*s,Vector3(3.87,3.54,.44),ROCK,0,true)
 	a.box(q+X*3.86+U*3.52,Vector3(3.87,.53,4.5),ROCK,0,true)
+	a.box(q+X*5.52+U*1.72,Vector3(.59,3.54,4.5),ROCK,0,true)
 	a.chest("hoard",q+X*3.89)
 	# The glyphs survive as a journal clue after finding the lost shrine.
 	a.pickup("scroll",point(Vector2i(-2,7)),12)
@@ -731,6 +778,7 @@ func paths():
 	var a=w.get_ref()
 	for id in cells:
 		var c=cells[id]
+		if id in wild.rooms: continue
 		if c.style in ["bridge","spring","fork","village","wheel","bells","vault","shrine","ford","hall"]: continue
 		var p=point(id)
 		if id.y in [3,5] and id.x==0: continue

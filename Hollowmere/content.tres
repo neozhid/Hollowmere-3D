@@ -67,7 +67,7 @@ items = [
 abilities = [
 ["Повітряний ривок","Air dash","Q у повітрі","Q in the air"],
 ["Подвійний стрибок","Double jump","Пробіл у повітрі","Space in the air"],
-["Гак мандрівника","Grapple","G біля золотих кілець","G near gold rings"],
+["Гак мандрівника","Grapple","Швидше відновлення крюка біля кілець","Faster ring grappling"],
 ["Сповільнення часу","Time slip","T на три секунди","T for three seconds"],
 ["Крижаний настил","Frost walk","Перший крок на лаву створює кригу на 1,6 с","Freeze lava beneath you for 1.6 s"],
 ["Жар серця","Inner fire","C поглинає стихійну шкоду","C absorbs elemental damage"],

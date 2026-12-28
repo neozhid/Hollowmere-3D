@@ -310,7 +310,7 @@ func slots():
 		txt("0"+str(i+1),178,y+69,33,GOLD,display)
 		if rec.is_empty(): txt(l("Вільне місце","Empty slot"),267,y+65,24,DIM,display)
 		else:
-			txt(DB.biomes[rec.camp[0]][lang]+("   ·   0.7" if rec.camp[0]>game.World.EXPANDED else ""),267,y+48,27,P,display)
+			txt(DB.biomes[rec.camp[0]][lang],267,y+48,27,P,display)
 			txt(DB.weapons[0][lang]+"   ·   "+str(int(rec.elapsed/60))+l(" хв"," min")+"   ·   "+str(rec.boss_marks.size())+" / 7",267,y+83,17,DIM)
 			txt(rec.time.replace("T"," "),1055,y+65,18,DIM,ui_font,2)
 		if ok: diamond(1103,y+54,10,GOLD,over)
@@ -325,10 +325,10 @@ func slots():
 func choose():
 	heading(l("Спорядження шукача","The seeker's kit"),l("Дві руки • три інструменти","Two hands • three tools"))
 	var steps=[
-		["guard",l("Крюк","Hook"),l("Витягни ціль з групи або зачепися за золоте кільце.","Reel in a target or swing to a golden ring.")],
+		["guard",l("Крюк","Hook"),l("Стрілки всередину — підтягни ворога. Назовні — лети до велетня чи кільця.","Inward arrows pull prey. Outward arrows pull you to a heavy foe or ring.")],
 		["attack",l("Кинджал","Dagger"),l("Після крюка вдар двічі, доки не згасне золота дуга.","After a pull, land two cuts before the gold arc fades.")],
 		["lamp",l("Зміна руки","Swap tools"),l("Заміни кинджал ліхтарем. Атакуй світлом, щоб оглушити ворога й випалити павутину.","Swap the blade for a lantern. Attack with light to stun foes and burn webs.")],
-		["special",l("Ланцюг","Chain pull"),l("Притягни одразу кількох ворогів і перерви їхню атаку.","Gather nearby targets and interrupt their attacks.")]]
+		["jump",l("Політ","Flight"),l("У польоті відпусти крюк стрибком. Приземлися перед наступним зачепом.","Jump to release mid-flight. Land before grappling again.")]]
 	for i in steps.size():
 		var row=steps[i]
 		var y=184+i*107
@@ -367,7 +367,7 @@ func victory():
 	sigil(640,153,47)
 	if current=="complete":
 		txt(l("Забіг завершено","Run complete"),640,321,51,P,display,1)
-		txt(l("Тестовий забіг не змінює кампанію.","Practice leaves the campaign untouched.") if game.practice else l("Прогрес збережено. Наступний шлях відкриється в 0.7.","Progress saved. The next path opens in 0.7."),640,383,23,TEAL,bold,1)
+		txt(l("Тестовий забіг не змінює кампанію.","Practice leaves the campaign untouched.") if game.practice else l("Прогрес збережено.","Progress saved."),640,383,23,TEAL,bold,1)
 		txt("%d  %s    ·    %d  %s    ·    %d  %s"%[bag.kills,l("перемог","kills"),bag.deaths,l("смертей","deaths"),int(bag.elapsed/60),l("хв","min")],640,438,20,P,ui_font,1)
 		button("main",l("Головне меню","Main menu"),474,540,332,53,true)
 	elif current=="ending":
@@ -629,7 +629,7 @@ func hud():
 		var action="use"
 		if game.focus==null and game.nearby.begins_with("switch_"):
 			if w.index in [3,4]: action="attack" if pl.lamp.visible else "lamp"
-			if w.index==6: action="guard"
+			if w.index in [1,5]: action="guard"
 		txt(game.controls.label(action),667-w1*.5,527,15,GOLD,bold,1,26)
 		txt(prompt,696-w1*.5,527,18,P)
 	if game.hint_time>0 and not (fight and game.hint==game.objective()):
@@ -649,9 +649,13 @@ func hud():
 				rect(x-25,684-48*clampf(pl.sip/2.15,0.,1.),50,48*clampf(pl.sip/2.15,0.,1.),Color(.056,.1,.14,.65))
 			txt(game.controls.label("slot"+str(i+1)),x-22,649,12,DIM,bold)
 			txt(bag.count(id),x+23,682,13,P,bold,2)
-	diamond(1219,655,27,HALF)
-	diamond(1219,655,26,GOLD if pl.special<=0 else FAINT,false)
-	txt(game.controls.label("special") if pl.special<=0 else str(ceili(pl.special)),1219,662,20,GOLD,bold,1,33)
+	if pl.hook_hint!=0 and not pl.cable.active:
+		var sign1=signi(pl.hook_hint)
+		var ready=pl.travel_cd<=0 and not pl.air_hook and pl.stamina>=18. if pl.hook_hint==2 else pl.hook_cd<=0 and pl.stamina>=9.
+		var tint=(GOLD if sign1>0 else TEAL) if ready else DIM
+		for s in [-1,1]:
+			var tip=mid+Vector2(s*(20+sign1*3),0)
+			for dy in [-5,5]: stroke(tip,tip+Vector2(-s*sign1*6,dy),tint,2.)
 	if pl.lamp.visible: icon(7,55,654,18.)
 	else: emblem(4,55,654,16,GOLD)
 	if pl.mark_time>0 and pl.marked!=null and is_instance_valid(pl.marked.get_ref()):
@@ -660,7 +664,7 @@ func hud():
 		txt("×1.67" if pl.link_stage==1 else "×2.15",640,324,15,GOLD,bold,1)
 	txt(game.controls.label("lamp"),83,660,15,GOLD,bold)
 	var sx=121
-	for it in [["dodge",pl.dodge_cd,true],["guard",pl.hook_cd,true],["grapple",pl.travel_cd,2 in bag.abilities or pl.travel_cd>0.],["slow",pl.spell,3 in bag.abilities],["absorb",pl.absorb_cd,5 in bag.abilities]]:
+	for it in [["dodge",pl.dodge_cd,true],["guard",pl.travel_cd if pl.hook_hint==2 else pl.hook_cd,true],["grapple",pl.travel_cd,2 in bag.abilities or pl.travel_cd>0.],["slow",pl.spell,3 in bag.abilities],["absorb",pl.absorb_cd,5 in bag.abilities]]:
 		if not it[2]: continue
 		var name1=game.controls.label(it[0])
 		txt(name1,sx,661,15,TEAL if it[1]<=0 else DIM,bold,0,41)

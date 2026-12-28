@@ -47,6 +47,8 @@ func room_path(id):
 		var edge=Color("577672")
 		var floor_tint=Color("254649")
 		if room.style=="bridge": floor_tint=Color("987755")
+		if nb in d.wild.shortcuts.get(id,[]) and known: floor_tint=Color("51ad90")
+		if id in d.wild.rooms and nb in d.wild.rooms[id].ids: floor_tint=Color("ad8044")
 		stroke(p,end,edge,width+2.)
 		stroke(p,end,floor_tint,width)
 		if not known:
@@ -70,6 +72,7 @@ func room_shape(id):
 	draw_colored_polygon(contour,color)
 	contour.append(contour[0])
 	draw_polyline(contour,Color("789086"),1.26,true)
+	if id in d.wild.rooms: ring(p,4.5,GOLD,1.8)
 	if room.style=="ford":
 		stroke(p-Vector2(r,0),p+Vector2(r,0),Color("348d9b"),7)
 		stroke(p-Vector2(0,9),p+Vector2(0,9),GOLD,3)
@@ -104,8 +107,8 @@ func symbol(k,p):
 		"camp":
 			diamond(p.x,p.y,8,TEAL,game.key_for(k) in bag.opened)
 			draw_circle(p,2,INK)
-		"switch":
-			if game.access(k): ring(p,5,TEAL,2.)
+		"switch","align":
+			if game.access(k) and (w.index!=6 or rec.kind=="align"): ring(p,5,TEAL,2.)
 		"seal":
 			if game.access(k): diamond(p.x,p.y,7,GOLD)
 			else: diamond(p.x,p.y,5,FAINT,false)
@@ -203,8 +206,14 @@ func bearing():
 		for d in w.depths.cells[room].doors:
 			var e=q+Vector2(d)*16.65
 			if e.distance_to(ctr)<57:
-				stroke(q,e,Color("56857f"),4.2)
-				if foggy(room+d): diamond(e.x,e.y,2.66,GOLD,false)
+				var nb=room+d
+				var tint=Color("56857f") if not foggy(nb) else Color("374c52")
+				if nb in w.depths.wild.shortcuts.get(room,[]) and not foggy(nb): tint=TEAL
+				if room in w.depths.wild.rooms and nb in w.depths.wild.rooms[room].ids: tint=GOLD
+				stroke(q,e,tint,4.2)
+				if nb in w.depths.cells and w.depths.layer(room)!=w.depths.layer(nb):
+					txt("↓" if w.depths.layer(nb)>w.depths.layer(room) else "↑",e.x,e.y+4,13,GOLD,bold,1)
+				elif foggy(nb): diamond(e.x,e.y,2.66,GOLD,false)
 		draw_circle(q,8.9,Color("45655f"))
 	for k in w.table:
 		var rec=w.table[k]

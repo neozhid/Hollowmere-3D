@@ -36,7 +36,7 @@ func _ready():
 		DisplayServer.set_icon(preload("res://crest.svg").get_image())
 	in_test="test" in args or "photo" in args or "bench" in args or "route" in args or "smoke" in args
 	controls.setup(in_test)
-	if in_test: bag.slot_prefix="qa_session"
+	if in_test: bag.slot_prefix="qa_session_"+str(OS.get_process_id())
 	world=World.new()
 	add_child(world)
 	world.build(0,7296)
@@ -54,7 +54,8 @@ func _ready():
 	add_child(soundscape)
 	soundscape.setup(self)
 	open_page("title")
-	if "photo" in args: pictures()
+	if "photo" in args and "preview" in args: preview()
+	elif "photo" in args: pictures()
 	elif "route" in args: test_running=true; await preload("res://route.gd").new().check_path(self)
 	elif "smoke" in args: await get_tree().create_timer(.35).timeout; shutdown()
 	elif "test" in args or "bench" in args: trial()
@@ -111,7 +112,7 @@ var practice=false
 func practice_run(b,arena):
 	practice=true
 	bag=Bag.new()
-	if in_test: bag.slot_prefix="qa_session"
+	if in_test: bag.slot_prefix="qa_session_"+str(OS.get_process_id())
 	bag.start(0,1,7296)
 	if b>=4: bag.take(0)
 	for i in b:
@@ -130,17 +131,17 @@ func practice_run(b,arena):
 func new_game(k,id,key):
 	practice=false
 	bag=Bag.new()
-	if in_test: bag.slot_prefix="qa_session"
+	if in_test: bag.slot_prefix="qa_session_"+str(OS.get_process_id())
 	bag.start(k,id,key)
 	enter(0,"home",true)
 	save()
 	intro=true
-	toast(l("Стежка за річкою веде до брами. Мапа відкривається під час мандрівки.","Follow the trail past the river. Your map fills as you explore."),5.)
+	toast(l("Наведися на кільце над стежкою й натисни ","Aim at the ring over the trail and press ")+controls.label("guard"),5.)
 
 func load_run(id):
 	practice=false
 	bag=Bag.new()
-	if in_test: bag.slot_prefix="qa_session"
+	if in_test: bag.slot_prefix="qa_session_"+str(OS.get_process_id())
 	if bag.restore(id):
 		if bag.camp[0]==3 and 3 in bag.boss_marks and 4 not in bag.visited:
 			# An imported 0.4 ending may still point to the forest entrance.
@@ -206,7 +207,7 @@ func enter(b,id,heal=true):
 	if key_for("east") in bag.opened and key_for("west") in bag.opened: unlock()
 	for k in world.table:
 		var rec=world.table[k]
-		if rec.kind=="portal": continue
+		if rec.kind in ["portal","switch","align"]: continue
 		if key_for(k) in bag.opened and rec.kind!="camp": rec.mesh.queue_free()
 	if b not in bag.boss_marks: world.table.next.mesh.visible=false
 	if b==0 and 1 in bag.boss_marks:
@@ -266,7 +267,8 @@ func unlock():
 func access(id):
 	if not world.table.has(id): return false
 	var rec=world.table[id]
-	if rec.kind in ["camp","portal"]: return rec.mesh.visible
+	if rec.kind in ["camp","portal","align"]: return rec.mesh.visible
+	if rec.kind=="switch" and world.index==6: return key_for(id) not in bag.opened
 	if id=="loft" and (1 not in bag.abilities or not player or player.position.y<rec.pos.y-.78): return false
 	if rec.kind in ["bell","gear"]: return key_for("west" if rec.kind=="bell" else "east") not in bag.opened
 	if id=="hoard" and key_for("crack") not in bag.opened: return false
@@ -286,7 +288,9 @@ func check_near():
 	for id in world.table:
 		if not access(id): continue
 		var rec=world.table[id]
+		if rec.kind=="switch" and world.index==6: continue
 		var p=rec.pos+U*(1.46 if rec.kind in ["bell","gear","switch"] else .74)
+		if rec.kind=="wall": p+=rec.mesh.basis.z*.15 if world.index!=0 else Vector3.LEFT*.15
 		if rec.kind=="gear": p+=Vector3.BACK*.61
 		if rec.kind=="bell": p+=Vector3.BACK*.21
 		var d=player.cam.global_position.distance_to(p)
@@ -314,7 +318,7 @@ func action_hint():
 		return [l("Зірвати квітку","Sever flower"),l("Перерізати нитку","Cut silk"),l("Повернути призму","Turn prism"),l("Зламати вузол","Sever node"),l("Запалити жаровню","Light brazier"),l("Відкрити шлюз","Open sluice"),l("Замкнути печатку","Bind seal")][world.index]
 	if nearby=="": return ""
 	match world.table[nearby].kind:
-		"switch": return world.depths.hint(self,nearby)
+		"switch","align": return world.depths.hint(self,nearby)
 		"camp": return l("Відпочити біля вогню","Rest at fire")
 		"wall": return l("Дослідити тріщину","Examine crack")
 		"chest": return l("Відкрити скриню","Open chest")
@@ -385,6 +389,9 @@ func use_object(id,solved=false):
 	var a=world.table[id]
 	var key=key_for(id)
 	match a.kind:
+		"align":
+			world.depths.align(self)
+			return
 		"switch":
 			world.depths.use_switch(self,id,"use")
 			return
@@ -566,7 +573,8 @@ func objective():
 			if z> -18.: return l("Знайди храм під корінням","Find the temple beneath the roots")
 			return l("Увійди в кільце павучих катакомб","Enter the catacomb ring")
 		return l("Подвійний стрибок через уступ","Double-jump over the ledge")
-	return l("Пройди за другу браму","Cross the second gate")
+	if player.position.z< -14.: return l("Увійди на арену","Enter the arena")
+	return world.depths.exit_hint(self)
 
 func open_page(page):
 	if not gui: return
@@ -703,12 +711,21 @@ func survey(dt):
 		if world.index>0: world.depths.update(self,dt)
 		var d=world.depths
 		var dark=d.dark(p)
-		dark_level=move_toward(dark_level,1. if dark else 0.,dt*1.51)
-		sun_light.light_energy=lerpf(.24,.012,dark_level)
-		env.ambient_light_energy=lerpf(.42,.052,dark_level)
+		var shade=1. if dark else 0.
+		var center=d.locate(p)
+		if center in d.cells:
+			var local=p-d.point(center)
+			for side in d.cells[center].doors:
+				var q1=center+side
+				if q1 not in d.cells: continue
+				if d.dark(d.point(q1))!=dark:
+					shade=lerpf(shade,.5,smoothstep(3.,9.,local.dot(d.axis(side))))
+		dark_level=lerpf(dark_level,shade,1.-exp(-dt*3.1))
+		sun_light.light_energy=lerpf(.22,.08,dark_level)
+		env.ambient_light_energy=lerpf(.46,.21,dark_level)
 		env.fog_light_color=world.haze.lerp(Color("0c1722"),dark_level)
 		env.background_color=env.fog_light_color
-		env.fog_density=lerpf(.018,.062,dark_level)
+		env.fog_density=lerpf(.016,.033,dark_level) if opts.fog else 0.
 		if p.z>=-9:
 			var q=d.locate(p)
 			if q not in d.cells: return
@@ -717,6 +734,9 @@ func survey(dt):
 				last_zone=key
 				if key not in bag.clues:
 					bag.clues[key]=true
+					if q in d.wild.rooms:
+						toast(l("Цілься в золоте кільце · стрибок відпускає крюк","Aim at a gold ring · jump to release"),2.6)
+						return
 					var tag=d.cells[q].style
 					if world.index>0:
 						if q==d.rest_room: toast(l("Вогнище · тут можна відпочити","Camp · rest here"))
@@ -761,6 +781,33 @@ func trial():
 			player.tick(.016)
 		times.sort()
 		print("PERF ",level," mean fps ",snappedf(1000.*times.size()/times.reduce(func(a,b):return a+b),.1)," p95 ",snappedf(times[117],.1),"ms calls ",Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)," tris ",Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	shutdown()
+
+func preview():
+	test_running=true
+	for b in [1,2,3,4,5,6,0]:
+		practice_run(b,false)
+		await get_tree().physics_frame
+		var d=world.depths
+		var span=d.wild.spans[0]
+		var views=[[span.route[0],span.route.back()+U*2.]]
+		if b!=0:
+			var p=d.point(d.trial_room("west"))
+			views.append([p+Vector3.BACK*3.27,p+U*(2.82 if b in [1,5] else 1.72)])
+		if b in [0,1,3]:
+			var p=world.spawn_point
+			views.append([p,p-Vector3.BACK*5.+U*1.20])
+		for i in views.size():
+			player.position=views[i][0]+U*.05
+			player.cam.look_at(views[i][1],U)
+			player.lamp.visible=i>0
+			player.tick(1./60.)
+			if b!=0: d.mechanisms(self,.2)
+			survey(.15)
+			check_near()
+			fades=0.
+			hint_time=0.
+			await snap("pass%d_%d"%[b,i])
 	shutdown()
 
 func pictures():

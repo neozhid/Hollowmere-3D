@@ -3,6 +3,8 @@
 Відкрийте project.godot у Godot Standard і натисніть F5. Інструкції до збірок є у корені репозиторію. У папці гри можна запустити такі перевірки після імпорту ресурсів.
 
 - godot --headless --fixed-fps 60 -- test
+- godot --headless --fixed-fps 60 -- route
+- godot --headless --fixed-fps 60 -- route spans
 - godot --headless --fixed-fps 60 -- route grotto
 - godot --headless --fixed-fps 60 -- route chapters
 - godot --headless --fixed-fps 60 -- route later

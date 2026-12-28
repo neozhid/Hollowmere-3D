@@ -169,9 +169,10 @@ func approach(axis,speed,dt):
 	else: velocity.y-=dt*19.8
 	if drag>0:
 		drag-=dt
+		if not game.clear(center(),game.player.cam.global_position): drag=0.
 		var toward=game.player.position-position
 		toward.y=0.
-		var tug=toward.normalized()*clampf((toward.length()-1.33)*11.,0.,22.)
+		var tug=toward.normalized()*clampf((toward.length()-1.33)*11.,0.,22.) if drag>0. else Vector3.ZERO
 		velocity.x=tug.x
 		velocity.z=tug.z
 	# move_and_slide uses the engine tick. Scale actual displacement too.

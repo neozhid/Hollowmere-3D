@@ -70,7 +70,7 @@ func cast(which,power,point=null):
 		span=minf(span,start.distance_to(point))
 		dir=start.direction_to(point)
 	else:
-		var foe=g.under_cross(span,.992)
+		var foe=g.under_cross(span,.987)
 		if foe!=null and start.distance_to(foe.center())<=span: dir=start.direction_to(foe.center())
 		aim=start+dir*span
 	along=0.
@@ -84,30 +84,30 @@ func cast(which,power,point=null):
 	g.sound("hook")
 	pl.set_grip(false)
 
+func heavy(m):
+	return m.is_boss or m.species in ["knight","giant","forge","mush","plant"] or m.kind==22
+
 func contact(m):
 	struck=true
 	retract=true
 	pause=.092
-	var big=m.is_boss or m.species in ["knight","giant","forge","mush"]
+	var big=heavy(m)
 	m.damage(force,.0 if big else .46)
 	if m.dead: return
 	pl.link(m)
-	if mode in [1,2]:
-		if not big: pull(m)
-		if mode==2:
-			m.wind=0.
-			m.cd=maxf(m.cd,.77)
-			g.spark(m.center(),Color("a5ffdb"))
-			for enemy in g.mobs.duplicate():
-				if enemy==m or enemy.dead or enemy.is_boss: continue
-				if enemy.position.distance_to(m.position)<4.95 and g.clear(m.center(),enemy.center()) and g.clear(pl.cam.global_position,enemy.center()):
-					g.line(m.center(),enemy.center(),Color("ab9065"),.14)
-					enemy.damage(force*.55,.83)
-					if not enemy.dead: pull(enemy)
+	if big:
+		# Pull to melee reach, not into the enemy collider or its feet.
+		var delta=m.position-pl.position
+		var back=Vector3(delta.x,0,delta.z)
+		if back.length()>1.8:
+			var dest=m.position-back.normalized()*maxf(1.5,m.radius+.81)
+			dest.y=maxf(pl.position.y,dest.y+.14)
+			fly(dest)
+	else: pull(m)
 	g.sound("clash",m.center(),-3.)
 
 func pull(m):
-	m.drag=.47
+	m.drag=.61
 	m.stun=maxf(m.stun,.84)
 	m.wind=0.
 	m.push=Vector3.ZERO
@@ -116,13 +116,25 @@ func latch(p):
 	if not pl.is_on_floor() and pl.air_hook: return
 	var d=pl.cam.global_position.distance_to(p)
 	if d<2.1 or d>12.15 or not g.clear(pl.cam.global_position,p): return
+	# Rings sit above a stable landing. Aim for the ground beneath the
+	# ring with enough lift to clear the edge, including on uphill paths.
+	fly(p-U*2.04)
+
+func fly(dest):
+	if pl.air_hook or pl.dash>0.: return
+	var distance=dest.distance_to(pl.position)
+	if distance<.25 or distance>13.: return
+	if not g.clear(pl.position+U*1.28,dest+U*1.28): return
 	struck=true
 	pl.air_hook=true
-	pl.launch=pl.cam.global_position.direction_to(p)
-	pl.grapple=clampf((d-1.6)/16.,.05,.65)
-	pl.dodge_cd=maxf(pl.dodge_cd,.64)
+	pl.launch=pl.position.direction_to(dest)
+	pl.grapple=distance/16.
+	pl.flight_time=pl.grapple
+	pl.flight_lift=clampf(.91+(dest.y-pl.position.y)*.34,.82,2.1) if anchor else 0.
+	pl.dodge_cd=maxf(pl.dodge_cd,.18)
 	pl.grace=0.
-	pl.velocity.y=0.
+	pl.velocity=Vector3.ZERO
+	pl.impact_speed=0.
 	retract=true
 	pause=pl.grapple
 	g.sound("dash")
